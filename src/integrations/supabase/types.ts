@@ -1322,6 +1322,38 @@ export type Database = {
         }
         Returns: string
       }
+      alterar_forma_pagamento_pendente: {
+        Args: {
+          _forma: string
+          _pagamento_id: string
+        }
+        Returns: boolean
+      }
+      corrigir_custo_medio_peca: {
+        Args: {
+          _motivo: string
+          _novo_custo: number
+          _peca_id: string
+          _request_id: string
+        }
+        Returns: string
+      }
+      listar_pecas_arquivadas_com_estoque: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          estoque: number
+          id: string
+          nome: string
+          preco_custo: number
+          sku: string | null
+        }[]
+      }
+      restaurar_peca_arquivada_com_estoque: {
+        Args: {
+          _peca_id: string
+        }
+        Returns: string
+      }
       ajustar_estoque_com_lotes: {
         Args: {
           _custo_unitario_entrada?: number

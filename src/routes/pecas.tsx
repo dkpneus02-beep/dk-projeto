@@ -80,6 +80,15 @@ type AjusteEstoqueForm = {
   motivo: string;
 };
 
+type CorrecaoCustoForm = {
+  pecaId: string;
+  pecaNome: string;
+  custoAtual: number;
+  custoNovo: number;
+  motivo: string;
+  requestId: string;
+};
+
 let referenciaChave = 0;
 const novaReferencia = (): ReferenciaForm => ({
   chave: `referencia-${++referenciaChave}`,
@@ -126,6 +135,8 @@ function Pecas() {
   const [entradaQuantidade, setEntradaQuantidade] = useState(1);
   const [entradaCusto, setEntradaCusto] = useState(0);
   const [ajuste, setAjuste] = useState<AjusteEstoqueForm | null>(null);
+  const [correcaoCusto, setCorrecaoCusto] = useState<CorrecaoCustoForm | null>(null);
+  const [arquivadasOpen, setArquivadasOpen] = useState(false);
   const [pecaPendente, setPecaPendente] = useState<{
     id: string;
     nome: string;
@@ -154,6 +165,16 @@ function Pecas() {
         .order("nome");
       if (error) throw error;
       return data;
+    },
+  });
+
+  const { data: pecasArquivadasComSaldo = [] } = useQuery({
+    queryKey: ["pecas-arquivadas-com-saldo"],
+    enabled: gerente,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("listar_pecas_arquivadas_com_estoque");
+      if (error) throw error;
+      return data ?? [];
     },
   });
 
@@ -509,6 +530,59 @@ function Pecas() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const corrigirCusto = useMutation({
+    mutationFn: async (form: CorrecaoCustoForm) => {
+      const custoNovo = Math.round(form.custoNovo * 100) / 100;
+      if (!Number.isFinite(custoNovo) || custoNovo < 0) {
+        throw new Error("O custo deve ser zero ou maior.");
+      }
+      if (!form.motivo.trim()) throw new Error("Informe o motivo da correção.");
+      const { error } = await supabase.rpc("corrigir_custo_medio_peca", {
+        _peca_id: form.pecaId,
+        _novo_custo: custoNovo,
+        _motivo: form.motivo.trim(),
+        _request_id: form.requestId,
+      });
+      if (error) throw error;
+      return { ...form, custoNovo };
+    },
+    onSuccess: (form) => {
+      setEdit((atual) =>
+        atual?.id === form.pecaId
+          ? {
+              ...atual,
+              preco_custo: form.custoNovo,
+              margem: atual.preco_venda && form.custoNovo > 0
+                ? Number(((atual.preco_venda / form.custoNovo - 1) * 100).toFixed(2))
+                : atual.margem,
+            }
+          : atual,
+      );
+      setCorrecaoCusto(null);
+      toast.success("Custo corrigido. Saldo e lotes consumidos não foram alterados.");
+      void qc.invalidateQueries({ queryKey: ["pecas"] });
+      void qc.invalidateQueries({ queryKey: ["pecas-ativas-atendimento"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const restaurarPecaArquivada = useMutation({
+    mutationFn: async (pecaId: string) => {
+      const { error } = await supabase.rpc("restaurar_peca_arquivada_com_estoque", {
+        _peca_id: pecaId,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setArquivadasOpen(false);
+      toast.success("Item restaurado no catálogo sem alterar estoque ou lotes.");
+      void qc.invalidateQueries({ queryKey: ["pecas"] });
+      void qc.invalidateQueries({ queryKey: ["pecas-arquivadas-com-saldo"] });
+      void qc.invalidateQueries({ queryKey: ["pecas-ativas-atendimento"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const concluirCadastroPendente = useMutation({
     mutationFn: async () => {
       if (!pecaPendente) throw new Error("Selecione a peça pendente.");
@@ -631,6 +705,21 @@ function Pecas() {
           </TabsList>
         </Tabs>
       </div>
+
+      {gerente && pecasArquivadasComSaldo.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/50 bg-amber-500/10 p-4">
+          <div>
+            <p className="font-semibold">Itens arquivados ainda têm saldo em estoque</p>
+            <p className="text-sm text-muted-foreground">
+              {pecasArquivadasComSaldo.length} item(ns) oculto(s) do catálogo foram encontrados. Revise
+              cada cadastro antes de restaurá-lo; nada será reativado automaticamente.
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => setArquivadasOpen(true)}>
+            Revisar itens e lotes
+          </Button>
+        </div>
+      )}
 
       <div className="card-surface overflow-x-auto">
         <table className="w-full text-sm">
@@ -1041,6 +1130,139 @@ function Pecas() {
         }}
       />
 
+      <Dialog open={arquivadasOpen} onOpenChange={setArquivadasOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl uppercase">
+              Itens arquivados com saldo
+            </DialogTitle>
+          </DialogHeader>
+          <p className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+            A lista é somente para revisão. Restaurar um item o torna visível novamente, mas não
+            altera o saldo, os lotes nem o custo. Não restaure se houver cadastro ativo duplicado.
+          </p>
+          <div className="space-y-3">
+            {pecasArquivadasComSaldo.map((peca) => (
+              <div key={peca.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
+                <div>
+                  <p className="font-medium">{peca.nome}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {[peca.sku, `Saldo ${Number(peca.estoque)}`, `Custo ${brl(peca.preco_custo)}`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <ConfirmActionDialog
+                  trigger={
+                    <Button type="button" variant="outline" size="sm">
+                      Restaurar no catálogo
+                    </Button>
+                  }
+                  title="Restaurar item arquivado"
+                  description={
+                    <>
+                      O item <strong className="text-foreground">{peca.nome}</strong> voltará ao
+                      catálogo com o saldo e os lotes já registrados. Nenhuma quantidade será
+                      criada nem removida.
+                    </>
+                  }
+                  confirmLabel="Restaurar item"
+                  onConfirm={async () => {
+                    await restaurarPecaArquivada.mutateAsync(peca.id);
+                  }}
+                />
+              </div>
+            ))}
+            {pecasArquivadasComSaldo.length === 0 && (
+              <p className="text-sm text-muted-foreground">Não há itens arquivados com saldo.</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setArquivadasOpen(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(correcaoCusto)}
+        onOpenChange={(open) => {
+          if (!open && !corrigirCusto.isPending) setCorrecaoCusto(null);
+        }}
+      >
+        {correcaoCusto && (
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="font-display text-xl uppercase">
+                Corrigir custo do estoque
+              </DialogTitle>
+            </DialogHeader>
+            <p className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+              Esta operação não muda a quantidade. O sistema registra o motivo e os custos anteriores
+              dos lotes com saldo positivo; lotes já consumidos permanecem intactos. O novo custo
+              será usado nas próximas baixas de estoque.
+            </p>
+            <div className="space-y-3">
+              <div className="rounded-md border p-3">
+                <p className="font-medium">{correcaoCusto.pecaNome}</p>
+                <p className="text-sm text-muted-foreground">
+                  Custo atual: {brl(correcaoCusto.custoAtual)}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Novo custo médio (R$)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className="num"
+                  value={correcaoCusto.custoNovo}
+                  onChange={(event) =>
+                    setCorrecaoCusto({
+                      ...correcaoCusto,
+                      custoNovo: Number(event.target.value) || 0,
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Motivo obrigatório</Label>
+                <Textarea
+                  value={correcaoCusto.motivo}
+                  onChange={(event) =>
+                    setCorrecaoCusto({ ...correcaoCusto, motivo: event.target.value })
+                  }
+                  placeholder="Ex.: custo cadastrado incorretamente; conferido com a nota do fornecedor"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCorrecaoCusto(null)}
+                disabled={corrigirCusto.isPending}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  corrigirCusto.isPending ||
+                  correcaoCusto.custoNovo < 0 ||
+                  !correcaoCusto.motivo.trim()
+                }
+                onClick={() => corrigirCusto.mutate(correcaoCusto)}
+              >
+                {corrigirCusto.isPending && <i className="fa-solid fa-circle-notch fa-spin" />}
+                Salvar correção auditada
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
+
       {edit && (
         <Dialog open onOpenChange={fecharEditor}>
           <DialogContent className="flex max-h-[90vh] flex-col overflow-y-auto sm:max-w-xl">
@@ -1286,8 +1508,28 @@ function Pecas() {
                   <Label>Custo médio ponderado</Label>
                   <Input type="number" className="num" value={edit.preco_custo} readOnly />
                   <p className="text-xs text-muted-foreground">
-                    Atualizado pelas entradas registradas em lote.
+                    Entradas alteram o saldo. Para corrigir um custo cadastrado incorretamente, use
+                    a ação auditada abaixo.
                   </p>
+                  {gerente && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setCorrecaoCusto({
+                          pecaId: edit.id!,
+                          pecaNome: edit.nome,
+                          custoAtual: edit.preco_custo,
+                          custoNovo: edit.preco_custo,
+                          motivo: "",
+                          requestId: crypto.randomUUID(),
+                        })
+                      }
+                    >
+                      Corrigir custo sem alterar saldo
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <CampoNum

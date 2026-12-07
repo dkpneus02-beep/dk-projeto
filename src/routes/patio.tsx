@@ -158,6 +158,9 @@ function Patio() {
                     </Button>
                   }
                   disabled={marcarAtendimentoPago.isPending}
+                  onPendingFormUpdated={() =>
+                    void qc.invalidateQueries({ queryKey: ["patio"] })
+                  }
                   onConfirm={(pagamentos) =>
                     marcarAtendimentoPago.mutateAsync({ atendimentoId: c.id, pagamentos })
                   }

@@ -850,6 +850,9 @@ function AtendimentoPage() {
                 </Button>
               }
               disabled={marcarAtendimentoPagoComFormas.isPending}
+              onPendingFormUpdated={() =>
+                void qc.invalidateQueries({ queryKey: ["atendimento", id] })
+              }
               onConfirm={(pagamentos) => marcarAtendimentoPagoComFormas.mutateAsync(pagamentos)}
             />
           )}
@@ -926,7 +929,10 @@ function AtendimentoPage() {
                 const produtoVinculado = (pecas ?? []).find((produto) => produto.id === s.peca_id);
                 const pecasAdicionais = pecasAdicionaisPorServico.get(s.id) ?? [];
                 const podeEditarPecasAdicionais =
-                  !finalizado && s.status !== "concluido" && (gerente || canEditServico(role, s.mecanico_id, mecanicoId));
+                  !finalizado &&
+                  (gerente ||
+                    (s.status !== "concluido" &&
+                      canEditServico(role, s.mecanico_id, mecanicoId)));
                 const statusTone =
                   s.status === "concluido"
                     ? "border-l-success bg-success/5"
@@ -1107,7 +1113,7 @@ function AtendimentoPage() {
                             setPecaAdicionalOpen(true);
                           }}
                         >
-                          <i className="fa-solid fa-plus" /> Adicionar peça a este serviço
+                          <i className="fa-solid fa-plus" /> {pecasAdicionais.length > 0 ? "Adicionar outra peça" : "Adicionar peça a este serviço"}
                         </Button>
                       )}
                     </div>

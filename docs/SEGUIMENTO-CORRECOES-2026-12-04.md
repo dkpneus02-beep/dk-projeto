@@ -129,3 +129,28 @@ Para estreitar a pendência, foram consultados apenas catálogos de schema e def
 - `npm run build` e `git diff --check` passaram depois das migrations. O commit `cc4706086f631675d00d9fe9108fb2006fe5a0e5` foi criado e enviado à branch `fix/pecas-layout-desconto-atalho-20260930` do repositório GitHub `dkpneus02-beep/dk-projeto`; a branch `main` não foi alterada.
 - O deploy de produção Netlify `6b169ef283b4cda0abdbfa88` foi iniciado no site existente `dkautocenterr`. O link exclusivo do deploy respondeu HTTP 200 e serviu HTML: `https://6b169ef283b4cda0abdbfa88--dkautocenterr.netlify.app`; o domínio principal é `https://dkautocenterr.netlify.app`. Nenhum site novo foi criado.
 - Não houve teste autenticado ponta a ponta nem teste físico de impressão; o staging permanece inativo. Não foram inseridos dados de teste no Supabase de produção. O deploy e a resposta HTTP confirmam publicação/serviço do bundle, não substituem a validação operacional da loja.
+
+
+## Diagnóstico pontual após a reclamação — 2026-12-07
+
+Checagens read-only feitas no domínio ativo `https://dkautocenterr.netlify.app` e no Supabase de produção `fkkplzwefhjohpfjwcwn`; sem escrita de dados nesta checagem.
+
+- A comparação SHA-256 dos módulos locais com os URLs publicados confirmou que o Netlify realmente serviu o bundle local publicado: `atendimento._id-BY1RBtor.js`, `ConfirmarRecebimentoDialog-CW5vVAcH.js` e `receipt-Bxosauku.js`. O bundle contém o botão de adicionar componente e a UI de troco; portanto não se tratava apenas de deploy antigo. O recibo publicado também contém a linha indevida de garantia.
+- A UI atual oculta a edição de peças quando o serviço está `concluido`, mesmo com a OS ainda aberta; a RPC e o trigger do banco repetem a mesma restrição. Isso bloqueia o gerente de anexar uma segunda peça a um serviço já concluído, antes de finalizar a OS.
+- O recibo condiciona `valor_recebido` à forma Dinheiro **e** `pago !== false`; se o valor recebido estiver presente em um pagamento pendente, a nota o esconde. A nota pendente sem valor recebido continua sem troco, corretamente; não deve marcar pagamento como pago nem lançar Caixa para imprimir troco.
+- A tela de edição de peça marca “Custo médio ponderado” como somente leitura e o trigger de produção `pecas_bloquear_alteracao_direta_saldo` rejeita qualquer UPDATE direto de `pecas.preco_custo`, orientando usar operação autorizada. A rotina de ajuste de saldo altera custo apenas quando cria entrada de quantidade; não existe operação de correção de custo sem mexer no saldo.
+- Consulta read-only de `peca_lotes` encontrou 7 itens soft-deleted (ocultos da tela normal) ainda com estoque e lotes de saldo positivo: BUCHA MAIOR DA BANDEIJA DIANTEIRA, MIC, Mann-Filter, PNEU HIFLY 175/75R14, PNEU HIFLY 175/70R13, Selenia 15W40 e PNEU IRONHEAD 185/70R14. Nenhum lote/item foi restaurado, excluído ou alterado; esse dado deve ser conciliado pelo gerente, sem apagar histórico.
+- O diálogo de revisão de recebimento carrega a nova forma localmente, mas só persiste quando executa a RPC que também confirma o pagamento. Não existe ação distinta para alterar forma com `pago=false` e sem lançamento em Caixa.
+
+
+## Correções da reclamação e validação de 2026-12-07
+
+O recibo agora exibe recebido/troco informativo quando há `valor_recebido`, inclusive se o pagamento permanece pendente, e remove a linha de garantia; o valor lançado no Caixa continua sendo somente o devido. O gerente pode anexar peças distintas a serviço concluído enquanto a OS estiver aberta; o mecânico continua bloqueado nesse estado. A forma de pagamento pendente pode ser salva separadamente, sem confirmação nem movimento de Caixa.
+
+A correção de custo requer motivo e grava custo anterior/novo, operador, saldo e snapshots dos lotes afetados. Atualiza `pecas.preco_custo` e apenas lotes com saldo positivo; lotes consumidos não mudam. A operação aborta se os saldos dos lotes não conferirem com o estoque. O gerente pode revisar itens arquivados com saldo e restaurar cada um manualmente; não houve restauração automática nem alteração de estoque/lotes, e a RPC recusa SKU duplicado ativo.
+
+`bash supabase/tests/run_pecas_componentes_local.sh` e `node supabase/tests/receipt_performance_components_test.cjs`: **PASS** na base sintética local, cobrindo autorização, serviço concluído, pagamento pendente sem Caixa, custo auditado/idempotente, lotes consumidos, restauração sem alteração de saldo, recibo discriminado, descontos e desempenho com/sem peças. `npm run build` e `git diff --check`: **PASS**. ESLint focal: **0 erros e 1 aviso preexistente** em `patio.tsx`. `npx tsc --noEmit` ainda retorna 16 erros preexistentes em oito arquivos; os diagnósticos do arquivo `atendimento.$id.tsx` estão em trechos distintos das alterações desta correção, e nenhum aponta para a nova UI de custo/recebimento.
+
+A migration `20261207120000_corrigir_fluxos_pecas_pagamentos_custo.sql` foi aplicada somente ao Supabase principal `fkkplzwefhjohpfjwcwn`, registrado como versão remota `20261207123230`. Não foram inseridos dados de OS, pagamentos, lotes ou peças. A leitura de metadados confirmou que a RPC de custo é `SECURITY DEFINER` do proprietário `postgres`; o trigger existente só bloqueia `CURRENT_USER` `anon` ou `authenticated`, não essa operação autorizada. O linter reportou avisos de segurança/performance já existentes e avisos gerais para funções `SECURITY DEFINER` acessíveis a `authenticated`; as novas RPCs validam internamente o papel/gerente. Nenhum registro operacional foi consultado.
+
+A branch autorizada no GitHub estava no mesmo HEAD local `c634c7c`. O novo commit/push e o deploy Netlify ainda estão pendentes; serão usados a branch e o site existentes, sem criar projeto/site novo.

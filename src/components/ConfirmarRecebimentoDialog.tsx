@@ -42,16 +42,19 @@ export function ConfirmarRecebimentoDialog({
   trigger,
   disabled = false,
   onConfirm,
+  onPendingFormUpdated,
 }: {
   atendimentoId: string;
   total: number;
   trigger: ReactNode;
   disabled?: boolean;
   onConfirm: (pagamentos: FormaPagamentoConfirmada[]) => Promise<void>;
+  onPendingFormUpdated?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
+  const [salvandoFormaId, setSalvandoFormaId] = useState<string | null>(null);
   const [pagamentos, setPagamentos] = useState<PagamentoPendente[]>([]);
   const [formas, setFormas] = useState<Record<string, string>>({});
   const [valoresRecebidos, setValoresRecebidos] = useState<Record<string, string>>({});
@@ -142,10 +145,38 @@ export function ConfirmarRecebimentoDialog({
     }
   };
 
+  const salvarFormaPendente = async (pagamento: PagamentoPendente) => {
+    const forma = formas[pagamento.id] ?? "";
+    if (!(FORMAS_PAGAMENTO as readonly string[]).includes(forma)) {
+      toast.error("Selecione uma forma de pagamento válida.");
+      return;
+    }
+    if (forma === pagamento.forma) return;
+
+    setSalvandoFormaId(pagamento.id);
+    try {
+      const { error } = await supabase.rpc("alterar_forma_pagamento_pendente", {
+        _pagamento_id: pagamento.id,
+        _forma: forma,
+      });
+      if (error) throw error;
+      setPagamentos((atuais) =>
+        atuais.map((item) => (item.id === pagamento.id ? { ...item, forma } : item)),
+      );
+      toast.success(`Forma alterada para ${forma}. O pagamento continua pendente e nada foi lançado no Caixa.`);
+      onPendingFormUpdated?.();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar a forma pendente.");
+    } finally {
+      setSalvandoFormaId(null);
+    }
+  };
+
   const podeConfirmar =
     !disabled &&
     !carregando &&
     !confirmando &&
+    salvandoFormaId === null &&
     pagamentos.length > 0 &&
     pagamentos.every((pagamento) => {
       const forma = formas[pagamento.id] ?? "";
@@ -160,7 +191,7 @@ export function ConfirmarRecebimentoDialog({
     <Dialog
       open={open}
       onOpenChange={(proximo) => {
-        if (confirmando || disabled) return;
+        if (confirmando || salvandoFormaId !== null || disabled) return;
         setOpen(proximo);
         if (proximo) void carregarPagamentos();
       }}
@@ -170,8 +201,8 @@ export function ConfirmarRecebimentoDialog({
         <DialogHeader>
           <DialogTitle className="font-display uppercase">Revisar pagamento recebido</DialogTitle>
           <DialogDescription>
-            Confira a forma de cada pagamento. Os valores e as parcelas não mudam nesta etapa; só
-            serão lançados no caixa quando você confirmar que recebeu.
+            Você pode salvar uma nova forma e manter o pagamento pendente; isso não lança nada no
+            Caixa. O lançamento só acontece ao confirmar que recebeu.
           </DialogDescription>
         </DialogHeader>
 
@@ -208,7 +239,7 @@ export function ConfirmarRecebimentoDialog({
                         onValueChange={(forma) =>
                           setFormas((atuais) => ({ ...atuais, [pagamento.id]: forma }))
                         }
-                        disabled={confirmando || disabled}
+                        disabled={confirmando || salvandoFormaId !== null || disabled}
                       >
                         <SelectTrigger id={selectId}>
                           <SelectValue placeholder="Selecione a forma" />
@@ -226,6 +257,21 @@ export function ConfirmarRecebimentoDialog({
                           Forma atual: {pagamento.forma || "não informada"}. Selecione uma forma
                           válida.
                         </p>
+                      )}
+                      {(formas[pagamento.id] ?? "") !== pagamento.forma && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2 w-full"
+                          disabled={disabled || confirmando || salvandoFormaId !== null}
+                          onClick={() => void salvarFormaPendente(pagamento)}
+                        >
+                          {salvandoFormaId === pagamento.id && (
+                            <i className="fa-solid fa-circle-notch fa-spin" />
+                          )}
+                          Salvar forma e manter pendente
+                        </Button>
                       )}
                     </div>
                     {formas[pagamento.id] === "Dinheiro" && (
@@ -246,7 +292,7 @@ export function ConfirmarRecebimentoDialog({
                               [pagamento.id]: event.target.value,
                             }))
                           }
-                          disabled={confirmando || disabled}
+                          disabled={confirmando || salvandoFormaId !== null || disabled}
                         />
                         <p className="flex justify-between text-sm">
                           <span className="text-muted-foreground">Troco (informativo)</span>
@@ -276,7 +322,7 @@ export function ConfirmarRecebimentoDialog({
           <Button
             type="button"
             variant="outline"
-            disabled={confirmando}
+            disabled={confirmando || salvandoFormaId !== null}
             onClick={() => setOpen(false)}
           >
             Cancelar

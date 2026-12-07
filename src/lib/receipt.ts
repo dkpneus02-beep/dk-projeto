@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import { brl, d, dt, whatsappLink } from "@/lib/format";
+import { brl, dt, whatsappLink } from "@/lib/format";
 import { buildPixPayload } from "@/lib/pix";
 
 export type ReciboAtendimento = {
@@ -159,7 +159,6 @@ export function buildReceiptHtml(
       (p) => {
         const dinheiroRecebido =
           p.forma.toLocaleLowerCase("pt-BR") === "dinheiro" &&
-          p.pago !== false &&
           p.valor_recebido != null
             ? Number(p.valor_recebido)
             : null;
@@ -232,7 +231,6 @@ export function buildReceiptHtml(
   <table class="items">${linhasPagamentos}</table>
   ${pixSection}
   <hr />
-  ${atendimento.garantia_ate ? `<p class="center">Garantia válida até ${d(atendimento.garantia_ate)}</p><hr />` : ""}
   <p class="foot">Encerrado em ${dt(atendimento.finalizado_at)}<br/>Obrigado pela preferência!</p>
   <p class="center no-print" style="margin-top:12px;">
     <button onclick="window.print()">Imprimir</button>
