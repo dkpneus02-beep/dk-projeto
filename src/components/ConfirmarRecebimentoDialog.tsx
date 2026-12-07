@@ -202,7 +202,9 @@ export function ConfirmarRecebimentoDialog({
           <DialogTitle className="font-display uppercase">Revisar pagamento recebido</DialogTitle>
           <DialogDescription>
             Você pode salvar uma nova forma e manter o pagamento pendente; isso não lança nada no
-            Caixa. O lançamento só acontece ao confirmar que recebeu.
+            Caixa. Selecione Dinheiro para informar quanto o cliente entregou e ver o troco; a nota
+            guarda esse valor quando o recebimento é confirmado. O troco é informativo e não aumenta
+            o valor lançado no Caixa.
           </DialogDescription>
         </DialogHeader>
 
@@ -277,7 +279,7 @@ export function ConfirmarRecebimentoDialog({
                     {formas[pagamento.id] === "Dinheiro" && (
                       <div className="space-y-1.5 border-t pt-3">
                         <Label htmlFor={`dinheiro-recebido-${pagamento.id}`}>
-                          Valor recebido em dinheiro
+                          Valor recebido em dinheiro (para calcular o troco)
                         </Label>
                         <Input
                           id={`dinheiro-recebido-${pagamento.id}`}
@@ -295,7 +297,9 @@ export function ConfirmarRecebimentoDialog({
                           disabled={confirmando || salvandoFormaId !== null || disabled}
                         />
                         <p className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">Troco (informativo)</span>
+                          <span className="text-muted-foreground">
+                            Troco (informativo; não vai para o Caixa)
+                          </span>
                           <strong className="num">
                             {brl(
                               calculateChange(

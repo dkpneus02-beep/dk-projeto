@@ -203,6 +203,11 @@ export function DesempenhoMecanicosPanel({ modo }: { modo: Modo }) {
             <p className="text-xs text-muted-foreground">
               Período: {dataLegivel(data.periodo.inicio)} a {dataLegivel(data.periodo.fim)}
             </p>
+            <p className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm">
+              O realizado e os serviços seguem o filtro escolhido. O bônus estimado a pagar é
+              calculado por mês-calendário completo e aparece no resumo mensal; não é confirmação de
+              pagamento no Caixa.
+            </p>
             {!proprio && (
               <div className="flex justify-end print:hidden">
                 <Button
@@ -279,7 +284,7 @@ export function DesempenhoMecanicosPanel({ modo }: { modo: Modo }) {
                             <th className="py-2 pr-3 font-medium">Mês</th>
                             <th className="py-2 pr-3 font-medium">Realizado no mês</th>
                             <th className="py-2 pr-3 font-medium">Meta</th>
-                            <th className="py-2 pr-3 font-medium">Bônus apurado</th>
+                            <th className="py-2 pr-3 font-medium">Bônus estimado a pagar</th>
                             <th className="py-2 font-medium">Base</th>
                           </tr>
                         </thead>

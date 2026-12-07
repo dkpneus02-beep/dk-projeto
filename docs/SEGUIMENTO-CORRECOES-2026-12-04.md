@@ -165,3 +165,21 @@ O permalink do deploy `https://6b16a8080a62156889973804--dkautocenterr.netlify.a
 | `receipt-aLG2Yby2.js` | `fdd2a7a6aadaba9681aa47d97c00564a2f6242757c3bf2bf26a0cdb2412d63d1` |
 
 Não houve teste autenticado ponta a ponta na loja nem impressão física. Os sete itens arquivados com saldo apontados no diagnóstico anterior continuam sem restauração automática; cabe ao gerente revisar cada item pela nova lista e restaurar apenas os que conferir.
+
+
+## Ajustes adicionais após a reclamação — 2026-12-07 (pré-publicação)
+
+- Nova compra de peça: a instrução agora pede quantidade e custo no fluxo de entrada, explica que isso aumenta o saldo, cria lote e recalcula o custo médio. Correção de custo antigo continua em ação separada, com motivo/auditoria e sem alterar a quantidade. A operação é restrita ao gerente; não alterei lotes nem registros nesta rodada.
+- O botão foi renomeado para **“Revisar itens arquivados com saldo”**. O diálogo explica que é uma lista para conferência/restauração individual: restaurar só torna aquele item visível e não altera saldo, lotes ou custo. Continua sem restauração automática.
+- Detalhes e PDF identificam o bônus como **estimativa mensal a pagar**, calculada pelo mês-calendário completo. A explicação esclarece que filtro diário/semanal limita os serviços/realizado apresentados, não muda o bônus mensal nem confirma lançamento no Caixa. Salvar meta/regra/visibilidade invalida as consultas relacionadas de configuração, apuração mensal e desempenho.
+- Finalização com dinheiro inicializa o campo recebido com o devido, calcula o troco, grava o valor informativo para a nota e deixa explícito que o Caixa lança apenas o devido. Pagamento pendente sem valor recebido continua sem troco inventado; alterar forma pendente continua sem confirmar recebimento nem lançar Caixa.
+- Foto indisponível na visualização mostra placeholder, link do endereço salvo e tentativa de recarregar. Não altera a URL/OS e não recupera arquivo que o ImgBB tenha removido ou tornado inacessível.
+- Diálogos têm altura máxima e rolagem interna para telas menores. **Isso não demonstra que a rolagem da página Mecânicos foi corrigida.** A composição principal usa a rolagem nativa da página e não foi reproduzida em sessão autenticada; não há confirmação visual da barra parar no meio nem base segura para mudar overflow global. Esse problema permanece pendente de reprodução.
+
+### Verificações desta rodada
+
+- `npm run build`: **PASS** após os ajustes finais.
+- `node supabase/tests/receipt_performance_components_test.cjs`: **PASS** (troco em nota pendente com valor recebido e paga, recibo pendente sem valor recebido, devido do Caixa, remoção de garantia, estimativa mensal no PDF, invalidação de cache, percentual no excedente e bônus fixo).
+- `git diff --check`: **PASS**. ESLint no helper novo: **PASS**. Nos trechos adicionados: **nenhum diagnóstico novo**; comparação de nove arquivos com `HEAD` encontrou 620 erros de formatação ESLint atuais contra 622 na base (redução de 2), concentrados em trechos antigos; não foi aplicada formatação global.
+- `npx tsc --noEmit`: continua com **16 erros em 8 arquivos**, já documentados como preexistentes nesta branch; o helper novo não aparece nos diagnósticos. Não corrigi tipos alheios ao escopo.
+- A página Mecânicos, sessão autenticada, impressão física e disponibilidade real das fotos ImgBB ainda não foram homologadas ponta a ponta. Nenhuma migration, consulta/escrita de dados operacionais, commit, push ou deploy ocorreu nesta subetapa.

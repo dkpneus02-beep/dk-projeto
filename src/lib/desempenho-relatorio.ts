@@ -72,7 +72,7 @@ function htmlMecanico(resultado: ResultadoRelatorioDesempenho, individual: boole
         <td>${escapeHtml(formatarMes(mes.mes))}</td>
         <td class="num">${formatarMoeda(mes.totalCentavos)}</td>
         <td class="num">${formatarMoeda(mes.metaCentavos)}</td>
-        <td class="num">${formatarMoeda(mes.bonusCentavos)}<br><small>${mes.tipoBonus === "valor_fixo" ? `Bônus fixo: ${formatarMoeda(mes.valorBonusFixoCentavos)}` : `Percentual sobre excedente: ${formatarPercentual(mes.percentualBonus)}`}</small></td>
+        <td class="num">${formatarMoeda(mes.bonusCentavos)}<br><small>Estimativa mensal a pagar · ${mes.tipoBonus === "valor_fixo" ? `Bônus fixo: ${formatarMoeda(mes.valorBonusFixoCentavos)}` : `Percentual sobre excedente: ${formatarPercentual(mes.percentualBonus)}`}</small></td>
         <td>${mes.incluirPecas ? "Mão de obra + peças" : "Mão de obra"}</td>
       </tr>`,
     )
@@ -95,9 +95,9 @@ function htmlMecanico(resultado: ResultadoRelatorioDesempenho, individual: boole
       <p class="total">Realizado no período: <strong>${formatarMoeda(resultado.totalPeriodoCentavos)}</strong></p>
     </div>
     ${bonusPendente ? '<p class="nota">Bônus não calculado nos meses sem meta ou regra de bonificação configurada.</p>' : ""}
-    <h3>Resumo mensal</h3>
+    <h3>Bônus estimado a pagar — resumo mensal</h3>
     <table class="monthly">
-      <thead><tr><th>Mês</th><th>Realizado</th><th>Meta</th><th>Bônus</th><th>Base</th></tr></thead>
+      <thead><tr><th>Mês-calendário</th><th>Realizado no mês</th><th>Meta</th><th>Bônus estimado a pagar</th><th>Base</th></tr></thead>
       <tbody>${meses || '<tr><td colspan="5" class="empty">Sem resumo mensal para o período.</td></tr>'}</tbody>
     </table>
     <h3>Serviços contabilizados</h3>
@@ -170,6 +170,7 @@ export function criarHtmlRelatorioDesempenho(args: {
     <h1>${tituloSeguro}</h1>
     <p>Período: ${periodo}</p>
     <p>Valor reconhecido por OS finalizada e serviço concluído; não representa confirmação de recebimento no Caixa.</p>
+    <p class="nota">O bônus é uma estimativa do mês-calendário completo, mesmo quando o filtro do relatório é de um dia ou semana. O filtro limita o realizado e a lista de serviços; não confirma pagamento.</p>
     ${args.servicosSemMecanico ? `<p class="nota">${args.servicosSemMecanico} serviço(s) concluído(s) sem mecânico atribuído foram deixados fora dos totais individuais.</p>` : ""}
   </header>
   ${corpo || '<p class="empty">Nenhum mecânico encontrado.</p>'}

@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -214,23 +215,7 @@ function VisualizarAtendimentoPage() {
             {fotos.length ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 {fotos.map((foto, index) => (
-                  <a
-                    key={`${foto.url}-${index}`}
-                    href={foto.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="block"
-                  >
-                    <img
-                      src={foto.url}
-                      alt={`Foto ${index + 1} da vistoria`}
-                      loading="lazy"
-                      className="aspect-square w-full rounded-md border object-cover"
-                    />
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      Abrir foto {index + 1}
-                    </span>
-                  </a>
+                  <FotoVistoria key={`${foto.url}-${index}`} url={foto.url} index={index} />
                 ))}
               </div>
             ) : (
@@ -240,5 +225,49 @@ function VisualizarAtendimentoPage() {
         </section>
       </div>
     </AppShell>
+  );
+}
+
+function FotoVistoria({ url, index }: { url: string; index: number }) {
+  const [falhou, setFalhou] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+
+  return (
+    <div className="min-w-0">
+      {falhou ? (
+        <div
+          className="flex aspect-square flex-col items-center justify-center gap-2 rounded-md border bg-muted/40 p-3 text-center"
+          role="status"
+        >
+          <i className="fa-solid fa-image text-2xl text-muted-foreground" aria-hidden="true" />
+          <p className="text-sm font-medium">Não foi possível carregar esta foto.</p>
+          <a href={url} target="_blank" rel="noreferrer" className="text-xs underline">
+            Abrir endereço salvo
+          </a>
+          <button
+            type="button"
+            className="text-xs font-medium text-primary underline"
+            onClick={() => {
+              setFalhou(false);
+              setTentativa((atual) => atual + 1);
+            }}
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : (
+        <a href={url} target="_blank" rel="noreferrer" className="block">
+          <img
+            key={tentativa}
+            src={url}
+            alt={`Foto ${index + 1} da vistoria`}
+            loading="lazy"
+            onError={() => setFalhou(true)}
+            className="aspect-square w-full rounded-md border object-cover"
+          />
+          <span className="mt-1 block text-xs text-muted-foreground">Abrir foto {index + 1}</span>
+        </a>
+      )}
+    </div>
   );
 }

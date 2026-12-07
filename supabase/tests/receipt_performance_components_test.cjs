@@ -146,6 +146,95 @@ const genericLegacyReceipt = buildReceiptHtml(
 assert.match(genericLegacyReceipt, /<td>Desconto<\/td>/);
 assert.doesNotMatch(genericLegacyReceipt, /Desconto adicional/);
 
+const cashReceiptBase = {
+  numero: 104,
+  placa: "ABC1D23",
+  modelo: null,
+  fabricante: null,
+  km: null,
+  cliente_nome: "Cliente",
+  cliente_telefone: null,
+  desconto: 0,
+  total: 100,
+  finalizado_at: null,
+  garantia_ate: null,
+};
+const pendingWithoutCashReceived = buildReceiptHtml(
+  cashReceiptBase,
+  [{ nome: "Serviço", valor: 100, tipo: "mao_de_obra" }],
+  [{ forma: "Dinheiro", valor: 100, parcelas: 1, pago: false }],
+  config,
+);
+assert.match(pendingWithoutCashReceived, /Dinheiro · pendente/);
+assert.doesNotMatch(pendingWithoutCashReceived, /Recebido em dinheiro|Troco/);
+
+const pendingWithCashReceived = buildReceiptHtml(
+  cashReceiptBase,
+  [{ nome: "Serviço", valor: 100, tipo: "mao_de_obra" }],
+  [{ forma: "Dinheiro", valor: 100, parcelas: 1, pago: false, valor_recebido: 110 }],
+  config,
+);
+assert.match(pendingWithCashReceived, /Dinheiro · pendente/);
+assert.match(pendingWithCashReceived, /Recebido em dinheiro/);
+assert.match(pendingWithCashReceived, /Troco<\/td><td class="num">R\$ 10\.00/);
+
+const paidCashReceipt = buildReceiptHtml(
+  cashReceiptBase,
+  [{ nome: "Serviço", valor: 100, tipo: "mao_de_obra" }],
+  [{ forma: "Dinheiro", valor: 100, parcelas: 1, pago: true, valor_recebido: 120 }],
+  config,
+);
+assert.match(paidCashReceipt, /Recebido em dinheiro<\/td><td class="num">R\$ 120\.00/);
+assert.match(paidCashReceipt, /Troco<\/td><td class="num">R\$ 20\.00/);
+assert.match(paidCashReceipt, /<tr><td>Dinheiro<\/td><td class="num">R\$ 100\.00/);
+assert.doesNotMatch(paidCashReceipt, /Garantia válida até/);
+
+const { criarHtmlRelatorioDesempenho } = loadTs("src/lib/desempenho-relatorio.ts");
+const relatorioDia = criarHtmlRelatorioDesempenho({
+  titulo: "Relatório individual",
+  periodo: { inicio: "2026-12-07", fim: "2026-12-07" },
+  resultados: [
+    {
+      mecanicoId: "mecanico-1",
+      nome: "Mecânico",
+      ativo: true,
+      totalPeriodoCentavos: 5000,
+      meses: [
+        {
+          mes: "2026-12",
+          totalCentavos: 100000,
+          metaCentavos: 90000,
+          tipoBonus: "percentual_excedente",
+          percentualBonus: 10,
+          valorBonusFixoCentavos: null,
+          bonusCentavos: 1000,
+          incluirPecas: false,
+        },
+      ],
+      linhas: [],
+    },
+  ],
+});
+assert.match(relatorioDia, /Bônus estimado a pagar/);
+assert.match(relatorioDia, /mês-calendário completo/);
+assert.match(relatorioDia, /R\$\s*10,00/);
+
+const { invalidarConsultasDesempenho } = loadTs("src/lib/desempenho-query.ts");
+const invalidadas = [];
+void invalidarConsultasDesempenho(
+  {
+    invalidateQueries: ({ queryKey }) => {
+      invalidadas.push(queryKey);
+    },
+  },
+  "2026-12",
+);
+assert.deepEqual(invalidadas, [
+  ["metas-mecanicos", "2026-12"],
+  ["desempenho-metas-mensais", "2026-12"],
+  ["desempenho-mecanicos"],
+]);
+
 const { calcularDesempenhoMecanicos } = loadTs("src/lib/desempenho-mecanicos.ts");
 const mechanicId = "mecanico-1";
 const osId = "os-1";
@@ -221,4 +310,65 @@ assert.equal(laborOnly?.totalCentavos, 9580, "sem peças: mão de obra líquida 
 assert.equal(laborOnly?.linhas.length, 1, "peças não podem aparecer como mão de obra" );
 assert.equal(laborOnly?.linhas[0]?.servicoId, "servico-1");
 
-console.log("PASS: recibo com mão de obra + duas peças/descontos, descontos de balcão/históricos e desempenho com/sem peças.");
+const percentualSobreExcedente = calcularDesempenhoMecanicos({
+  ...common,
+  metasCentavos: new Map([[`${mechanicId}:${monthKey}`, 9000]]),
+  regrasPorMes: new Map([
+    [
+      monthKey,
+      {
+        incluirPecas: false,
+        percentualBonus: 10,
+        tipoBonus: "percentual_excedente",
+        valorBonusFixoCentavos: null,
+      },
+    ],
+  ]),
+}).get(mechanicId);
+assert.equal(percentualSobreExcedente?.bonusPorMes[monthKey], 58, "10% de R$ 5,80 acima da meta");
+
+const bonusFixoAtingido = calcularDesempenhoMecanicos({
+  ...common,
+  metasCentavos: new Map([[`${mechanicId}:${monthKey}`, 9500]]),
+  regrasPorMes: new Map([
+    [
+      monthKey,
+      {
+        incluirPecas: false,
+        percentualBonus: null,
+        tipoBonus: "valor_fixo",
+        valorBonusFixoCentavos: 2500,
+      },
+    ],
+  ]),
+}).get(mechanicId);
+assert.equal(
+  bonusFixoAtingido?.bonusPorMes[monthKey],
+  2500,
+  "bônus fixo é concedido uma vez ao atingir a meta",
+);
+
+const bonusFixoNaoAtingido = calcularDesempenhoMecanicos({
+  ...common,
+  metasCentavos: new Map([[`${mechanicId}:${monthKey}`, 10000]]),
+  regrasPorMes: new Map([
+    [
+      monthKey,
+      {
+        incluirPecas: false,
+        percentualBonus: null,
+        tipoBonus: "valor_fixo",
+        valorBonusFixoCentavos: 2500,
+      },
+    ],
+  ]),
+}).get(mechanicId);
+assert.equal(
+  bonusFixoNaoAtingido?.bonusPorMes[monthKey],
+  0,
+  "sem atingir a meta, o bônus fixo é zero",
+);
+
+console.log(
+  "PASS: recibo/troco pendente e pago, PDF mensal, cache de bônus, cálculos de bônus e desempenho com/sem peças.",
+);

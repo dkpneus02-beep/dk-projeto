@@ -716,7 +716,7 @@ function Pecas() {
             </p>
           </div>
           <Button variant="outline" onClick={() => setArquivadasOpen(true)}>
-            Revisar itens e lotes
+            Revisar itens arquivados com saldo
           </Button>
         </div>
       )}
@@ -1002,7 +1002,9 @@ function Pecas() {
                 className="num"
               />
               <p className="text-xs text-muted-foreground">
-                O sistema criará um lote e recalculará o custo médio ponderado do item.
+                Use na chegada de uma compra: informe quantidade e custo. Isso aumenta o estoque,
+                cria um lote e recalcula o custo médio ponderado. Para corrigir custo sem mudar a
+                quantidade, use “Corrigir custo do estoque” no cadastro do item.
               </p>
             </div>
           </div>
@@ -1529,6 +1531,11 @@ function Pecas() {
                     >
                       Corrigir custo sem alterar saldo
                     </Button>
+                  )}
+                  {!gerente && (
+                    <p className="text-xs text-muted-foreground">
+                      A correção do custo sem alterar o saldo só pode ser feita por um gerente.
+                    </p>
                   )}
                 </div>
               ) : (

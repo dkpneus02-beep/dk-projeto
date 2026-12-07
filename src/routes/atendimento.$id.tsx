@@ -1905,6 +1905,14 @@ function AtendimentoPage() {
             setFinalizando(false);
             void qc.invalidateQueries();
             setPerguntaFinalizarTudo(false);
+            setValoresRecebidosFinalizacao(
+              Object.fromEntries(
+                resultado.pagamentos.map((pagamento, index) => [
+                  index,
+                  Number(pagamento.valor).toFixed(2),
+                ]),
+              ),
+            );
             setReciboPergunta({
               atendimento: {
                 numero: data.numero,
@@ -1954,9 +1962,11 @@ function AtendimentoPage() {
                 {perguntaFinalizarTudo ? (
                   <>
                     Esta opção deve ser usada somente se o cliente já pagou: ela registra os
-                    pagamentos no caixa aberto e libera a OS para o Histórico. Imprimir ou não a nota
-                    não muda esse registro. Se o recebimento ainda estiver pendente, volte e use a
-                    impressão independente, sem confirmar o pagamento.
+                    pagamentos no caixa aberto e libera a OS para o Histórico. Imprimir ou não a
+                    nota não muda esse registro. Se o recebimento ainda estiver pendente, volte e
+                    use a impressão independente, sem confirmar o pagamento. Se houver pagamento em
+                    dinheiro, informe abaixo o valor entregue: o troco será calculado e aparecerá na
+                    nota; somente o valor devido será lançado no Caixa.
                   </>
                 ) : (
                   <>
@@ -1972,9 +1982,12 @@ function AtendimentoPage() {
             {perguntaFinalizarTudo && reciboPergunta &&
               reciboPergunta.pagamentos.map((pagamento, index) =>
                 pagamento.forma === "Dinheiro" ? (
-                  <div key={`troco-finalizacao-${index}`} className="space-y-1.5 rounded-md border p-3">
+                  <div
+                    key={`troco-finalizacao-${index}`}
+                    className="space-y-1.5 rounded-md border p-3"
+                  >
                     <Label htmlFor={`troco-finalizacao-${index}`}>
-                      Valor recebido em dinheiro — {brl(pagamento.valor)} devido
+                      Valor entregue em dinheiro — {brl(pagamento.valor)} devido
                     </Label>
                     <Input
                       id={`troco-finalizacao-${index}`}
@@ -1992,7 +2005,9 @@ function AtendimentoPage() {
                       disabled={finalizandoTudo}
                     />
                     <p className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Troco (informativo)</span>
+                      <span className="text-muted-foreground">
+                        Troco (informativo; não vai para o Caixa)
+                      </span>
                       <strong className="num">
                         {brl(
                           calculateChange(

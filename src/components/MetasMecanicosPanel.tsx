@@ -9,6 +9,7 @@ import {
   salvarMetaMensal,
   salvarRegraMensal,
 } from "@/lib/desempenho-mecanicos.server";
+import { invalidarConsultasDesempenho } from "@/lib/desempenho-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -88,7 +89,7 @@ export function MetasMecanicosPanel() {
     );
   }, [data]);
 
-  const invalidar = () => void queryClient.invalidateQueries({ queryKey });
+  const invalidar = () => invalidarConsultasDesempenho(queryClient, mes);
   const salvarRegra = useMutation({
     mutationFn: async () => {
       if (!headers) throw new Error("Sessão expirada. Entre novamente.");
@@ -115,7 +116,7 @@ export function MetasMecanicosPanel() {
     onSuccess: () => {
       toast.success("Regra mensal salva.");
       setMotivo("");
-      invalidar();
+      return invalidar();
     },
     onError: (erro: Error) => toast.error(erro.message),
   });
@@ -128,7 +129,7 @@ export function MetasMecanicosPanel() {
     onSuccess: () => {
       toast.success("Meta mensal salva.");
       setMotivo("");
-      invalidar();
+      return invalidar();
     },
     onError: (erro: Error) => toast.error(erro.message),
   });
@@ -140,7 +141,7 @@ export function MetasMecanicosPanel() {
     },
     onSuccess: () => {
       toast.success("Permissão de desempenho atualizada.");
-      invalidar();
+      return invalidar();
     },
     onError: (erro: Error) => toast.error(erro.message),
   });
@@ -303,7 +304,7 @@ export function MetasMecanicosPanel() {
                           <p className="text-xs text-muted-foreground">Inativo</p>
                         )}
                         <p className="mt-1 text-sm">
-                          Bônus estimado a pagar:{" "}
+                          Bônus estimado a pagar neste mês:{" "}
                           <strong>
                             {resumoBonus?.bonusCentavos == null
                               ? apuracao
