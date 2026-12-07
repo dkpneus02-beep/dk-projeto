@@ -183,3 +183,12 @@ Não houve teste autenticado ponta a ponta na loja nem impressão física. Os se
 - `git diff --check`: **PASS**. ESLint no helper novo: **PASS**. Nos trechos adicionados: **nenhum diagnóstico novo**; comparação de nove arquivos com `HEAD` encontrou 620 erros de formatação ESLint atuais contra 622 na base (redução de 2), concentrados em trechos antigos; não foi aplicada formatação global.
 - `npx tsc --noEmit`: continua com **16 erros em 8 arquivos**, já documentados como preexistentes nesta branch; o helper novo não aparece nos diagnósticos. Não corrigi tipos alheios ao escopo.
 - A página Mecânicos, sessão autenticada, impressão física e disponibilidade real das fotos ImgBB ainda não foram homologadas ponta a ponta. Nenhuma migration, consulta/escrita de dados operacionais, commit, push ou deploy ocorreu nesta subetapa.
+
+
+## Resultado da publicação — 2026-12-07
+
+O commit `9dc9a60` (`fix: clarify bonus, cost, cash change and mechanic review`) foi enviado em fast-forward somente para `fix/pecas-layout-desconto-atalho-20260930` no repositório `dkpneus02-beep/dk-projeto`. A leitura da API GitHub confirmou a branch no SHA completo `9dc9a60e6e22e4901b672101c78c375aed3d82ea`; `main` não foi alterada.
+
+O deploy de produção Netlify `6b16b5b1bf997b27aaab9346` ficou `ready` no site existente `dkautocenterr` (site ID `9ff7c002-64c2-4b64-8eac-947511af62e2`). O permalink `https://6b16b5b1bf997b27aaab9346--dkautocenterr.netlify.app` e o domínio principal `https://dkautocenterr.netlify.app` responderam HTTP 200. Os hashes SHA-256 locais/publicados coincidiram nos estilos globais e nos bundles de recebimento, desempenho, OS, consulta read-only, Mecânicos, Peças, recibo e diálogos; a publicação enviou 23 assets e uma função server-side.
+
+Nenhuma migration foi aplicada e nenhum dado de OS, cliente, pagamento, peça, estoque ou lote foi lido ou alterado nesta rodada. Não foram criadas OS/pagamentos de teste. O deploy comprova que o bundle chegou aos dois URLs, mas não comprova operação autenticada na loja, impressão física, acessibilidade de cada foto ImgBB nem correção da barra de rolagem principal da página Mecânicos. Esta última continua explicitamente **não reproduzida e não declarada resolvida**; os ajustes de rolagem interna referem-se apenas aos diálogos.
