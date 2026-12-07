@@ -33,13 +33,13 @@ export function usePatio() {
       const [abertos, aguardandoPagamento] = await Promise.all([
         supabase
           .from("atendimentos")
-          .select("*, atendimento_servicos(id, nome, status, valor), pagamentos(pago)")
+          .select("*, atendimento_servicos(id, nome, status, valor, servico_pai_id), pagamentos(pago)")
           .eq("status", "aberto")
           .is("deleted_at", null)
           .order("entrada_at", { ascending: true }),
         supabase
           .from("atendimentos")
-          .select("*, atendimento_servicos(id, nome, status, valor), pagamentos!inner(pago)")
+          .select("*, atendimento_servicos(id, nome, status, valor, servico_pai_id), pagamentos!inner(pago)")
           .eq("status", "finalizado")
           .eq("pagamentos.pago", false)
           .is("deleted_at", null)
@@ -100,9 +100,10 @@ function Patio() {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {carros.map((c) => {
-          const servicos = c.atendimento_servicos ?? [];
+          const itens = c.atendimento_servicos ?? [];
+          const servicos = itens.filter((servico) => !servico.servico_pai_id);
           const concluidos = servicos.filter((s) => s.status === "concluido").length;
-          const totalServicos = servicos.reduce((sum, s) => sum + Number(s.valor), 0);
+          const totalServicos = itens.reduce((sum, s) => sum + Number(s.valor), 0);
           const emExec = servicos.some((s) => s.status === "em_execucao");
           const pagamentosPendentes = (c.pagamentos ?? []).some((p) => p.pago === false);
           const aguardandoPagamento = c.status === "finalizado" && pagamentosPendentes;

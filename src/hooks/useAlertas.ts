@@ -82,16 +82,16 @@ export function useAlertas() {
               }
             }
             if (role === "gerente" && tabela === "atendimento_servicos") {
-              const novo = payload.new as { status?: string; nome?: string };
+              const novo = payload.new as { status?: string; nome?: string; servico_pai_id?: string | null };
               const antigo = payload.old as { status?: string };
-              if (payload.eventType === "UPDATE" && novo.status === "concluido" && antigo.status !== "concluido") {
+              if (!novo.servico_pai_id && payload.eventType === "UPDATE" && novo.status === "concluido" && antigo.status !== "concluido") {
                 notificar("Serviço concluído", `"${novo.nome ?? "Item"}" foi marcado como feito.`);
               }
             }
             if (role === "mecanico" && tabela === "atendimento_servicos" && mecanicoId) {
-              const novo = payload.new as { nome?: string; mecanico_id?: string | null };
+              const novo = payload.new as { nome?: string; mecanico_id?: string | null; servico_pai_id?: string | null };
               const antigo = payload.old as { mecanico_id?: string | null };
-              if (payload.eventType === "UPDATE" && novo.mecanico_id === mecanicoId && antigo.mecanico_id !== mecanicoId) {
+              if (!novo.servico_pai_id && payload.eventType === "UPDATE" && novo.mecanico_id === mecanicoId && antigo.mecanico_id !== mecanicoId) {
                 notificar("Novo serviço atribuído a você", novo.nome ?? "Confira seus atendimentos.");
               }
             }
@@ -144,11 +144,13 @@ export function useAlertas() {
       if (minutosAteFim <= antecedencia && minutosAteFim > -120) {
         const { data } = await supabase
           .from("atendimento_servicos")
-          .select("id, nome, status, atendimentos!inner(placa, status, deleted_at)")
+          .select("id, nome, status, servico_pai_id, atendimentos!inner(placa, status, deleted_at)")
           .neq("status", "concluido")
           .is("atendimentos.deleted_at", null);
         const pendentes = (data ?? []).filter(
-          (s) => (s.atendimentos as { status: string } | null)?.status === "aberto",
+          (s) =>
+            !s.servico_pai_id &&
+            (s.atendimentos as { status: string } | null)?.status === "aberto",
         );
         const hoje = agora.toISOString().slice(0, 10);
         const chaveFechamento = `${hoje}:${pendentes.map((p) => p.id).sort().join(",")}`;

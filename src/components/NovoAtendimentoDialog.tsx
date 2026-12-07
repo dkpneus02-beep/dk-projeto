@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -62,6 +62,46 @@ export function NovoAtendimentoDialog({ lotado }: { lotado: boolean }) {
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const cpfInvalido = onlyDigits(form.cliente_cpf).length > 0 && !isValidCPF(form.cliente_cpf);
+  const placaNormalizada = form.placa.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+  const { data: historicoPlaca = [], isFetching: buscandoPlaca } = useQuery({
+    queryKey: ["historico-por-placa", placaNormalizada],
+    enabled: open && placaNormalizada.length === 7,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("atendimentos")
+        .select(
+          "id,numero,status,entrada_at,placa,cliente_nome,cliente_telefone,cliente_cpf,fabricante,modelo,cor",
+        )
+        .or(
+          `placa.ilike.${placaNormalizada},placa.ilike.${placaNormalizada.slice(0, 3)}-${placaNormalizada.slice(3)}`,
+        )
+        .is("deleted_at", null)
+        .order("entrada_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []).filter(
+        (atendimento) =>
+          (atendimento.placa ?? "").replace(/[^A-Z0-9]/gi, "").toUpperCase() === placaNormalizada,
+      );
+    },
+    staleTime: 30_000,
+  });
+
+  const reutilizarIdentificacao = (atendimento: (typeof historicoPlaca)[number]) => {
+    setForm((atual) => ({
+      ...atual,
+      placa: atendimento.placa ?? atual.placa,
+      fabricante: atendimento.fabricante ?? "",
+      modelo: atendimento.modelo ?? "",
+      cor: atendimento.cor ?? "",
+      cliente_nome: atendimento.cliente_nome ?? "",
+      cliente_telefone: atendimento.cliente_telefone ?? "",
+      cliente_cpf: atendimento.cliente_cpf ?? "",
+    }));
+    toast.success(
+      "Identificação copiada para esta nova OS. Serviços e dados operacionais antigos não foram copiados.",
+    );
+  };
 
   const criar = useMutation({
     mutationFn: async ({ continuarSemFalhas }: { continuarSemFalhas: boolean }) => {
@@ -159,6 +199,59 @@ export function NovoAtendimentoDialog({ lotado }: { lotado: boolean }) {
               onChange={(e) => set("placa", e.target.value.toUpperCase())}
               placeholder="ABC-1234"
             />
+            {placaNormalizada.length === 7 && buscandoPlaca && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Consultando histórico desta placa…
+              </p>
+            )}
+            {placaNormalizada.length === 7 && historicoPlaca.length > 0 && (
+              <div className="mt-2 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3">
+                <p className="text-sm font-semibold">
+                  Esta placa já aparece em {historicoPlaca.length} atendimento(s). Selecione um
+                  registro para preencher apenas os dados de identificação desta nova OS.
+                </p>
+                {historicoPlaca.some((item) => item.status !== "finalizado") && (
+                  <p className="text-xs text-amber-700">
+                    Atenção: há atendimento(s) ainda não finalizado(s) para esta placa. Confira para
+                    evitar duplicidade.
+                  </p>
+                )}
+                <div className="max-h-36 space-y-1 overflow-y-auto">
+                  {historicoPlaca.slice(0, 5).map((item) => (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-auto w-full justify-between gap-2 whitespace-normal py-2 text-left"
+                      onClick={() => reutilizarIdentificacao(item)}
+                    >
+                      <span>
+                        OS #{item.numero} · {item.cliente_nome || "Cliente sem nome"} ·{" "}
+                        {item.status === "finalizado" ? "finalizada" : item.status}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {new Date(item.entrada_at).toLocaleDateString("pt-BR")}
+                      </span>
+                    </Button>
+                  ))}
+                </div>
+                {historicoPlaca.length > 5 && (
+                  <p className="text-xs text-muted-foreground">
+                    Exibindo os 5 registros mais recentes de {historicoPlaca.length}{" "}
+                    correspondências.
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Serviços, pagamentos, fotos, vistoria e observações antigas não são copiados.
+                </p>
+              </div>
+            )}
+            {placaNormalizada.length === 7 && !buscandoPlaca && historicoPlaca.length === 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Nenhum atendimento anterior encontrado para esta placa.
+              </p>
+            )}
           </Field>
           <Field label="Fabricante">
             <Input value={form.fabricante} onChange={(e) => set("fabricante", e.target.value)} />

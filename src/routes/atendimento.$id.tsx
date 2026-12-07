@@ -37,7 +37,8 @@ import {
 } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { isGerente, canEditServico } from "@/lib/permissions";
-import { printReceipt } from "@/lib/receipt";
+import { formatarServicosParaRecibo, printReceipt } from "@/lib/receipt";
+import { calculateChange, isValidCashReceived } from "@/lib/payment";
 import { ConfirmarRecebimentoDialog, type FormaPagamentoConfirmada } from "@/components/ConfirmarRecebimentoDialog";
 import { uploadVistoriaImgBB } from "@/lib/imgbb";
 import { normalizarFotos, type VistoriaFoto } from "@/lib/vistoria";
@@ -98,7 +99,19 @@ function AtendimentoPage() {
   }>(null);
   const [perguntaFinalizarTudo, setPerguntaFinalizarTudo] = useState(false);
   const [finalizandoTudo, setFinalizandoTudo] = useState(false);
+  const [valoresRecebidosFinalizacao, setValoresRecebidosFinalizacao] = useState<Record<number, string>>({});
   const finalizacaoTudoEmAndamentoRef = useRef(false);
+  const [pecaAdicionalOpen, setPecaAdicionalOpen] = useState(false);
+  const [servicoPecaAdicionalId, setServicoPecaAdicionalId] = useState<string | null>(null);
+  const [pecaAdicionalId, setPecaAdicionalId] = useState("");
+  const [buscaPecaAdicional, setBuscaPecaAdicional] = useState("");
+  const [quantidadePecaAdicional, setQuantidadePecaAdicional] = useState("1");
+  const [precoPecaAdicional, setPrecoPecaAdicional] = useState("");
+  const pecaAdicionalRequestId = useRef(crypto.randomUUID());
+  const pecaAdicionalRequestSignature = useRef("");
+  const [edicoesPecasAdicionais, setEdicoesPecasAdicionais] = useState<
+    Record<string, { quantidade: string; precoUnitario: string }>
+  >({});
 
   useEffect(() => {
     pecaRapidaStorageKeyRef.current = pecaRapidaStorageKey;
@@ -236,9 +249,37 @@ function AtendimentoPage() {
     },
   });
 
-  const servicos = useMemo(
+  const todosServicos = useMemo(
     () => [...(data?.atendimento_servicos ?? [])].sort((a, b) => a.nome.localeCompare(b.nome)),
     [data],
+  );
+  const servicos = useMemo(
+    () => todosServicos.filter((servico) => !servico.servico_pai_id),
+    [todosServicos],
+  );
+  const pecasAdicionaisPorServico = useMemo(() => {
+    const agrupadas = new Map<string, typeof todosServicos>();
+    todosServicos.forEach((servico) => {
+      if (!servico.servico_pai_id) return;
+      const itens = agrupadas.get(servico.servico_pai_id) ?? [];
+      itens.push(servico);
+      agrupadas.set(servico.servico_pai_id, itens);
+    });
+    return agrupadas;
+  }, [todosServicos]);
+  const linhasNota = useMemo(
+    () =>
+      formatarServicosParaRecibo(
+        todosServicos.map((servico) => {
+          const peca = (pecas ?? []).find((item) => item.id === servico.peca_id);
+          return {
+            ...servico,
+            peca_nome: peca?.nome ?? null,
+            aceita_desconto_pix: peca?.aceita_desconto_pix,
+          };
+        }),
+      ),
+    [todosServicos, pecas],
   );
   const referenciasPecaPorId = useMemo(() => {
     const agrupadas = new Map<
@@ -252,7 +293,7 @@ function AtendimentoPage() {
     });
     return agrupadas;
   }, [referenciasPecas]);
-  const total = servicos.reduce((s, x) => s + Number(x.valor), 0);
+  const total = todosServicos.reduce((s, x) => s + Number(x.valor), 0);
   const todosConcluidos = servicos.length > 0 && servicos.every((s) => s.status === "concluido");
   const finalizado = data?.status === "finalizado";
   const pagamentosPendentes = (data?.pagamentos ?? []).some((pagamento) => pagamento.pago === false);
@@ -328,8 +369,14 @@ function AtendimentoPage() {
       const { error } = await supabase.from("atendimento_servicos").update(patch).eq("id", sid);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_resultado, variaveis) => {
       toast.success("Serviço atualizado e total da OS recalculado.");
+      setEdicoesPecasAdicionais((atual) => {
+        if (!(variaveis.sid in atual)) return atual;
+        const proxima = { ...atual };
+        delete proxima[variaveis.sid];
+        return proxima;
+      });
       void qc.invalidateQueries({ queryKey: ["atendimento", id] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -345,6 +392,34 @@ function AtendimentoPage() {
       void qc.invalidateQueries({ queryKey: ["atendimento", id] });
     },
     onError: (e: Error) => toast.error(e.message),
+  });
+
+  const adicionarPecaAdicional = useMutation({
+    mutationFn: async (payload: {
+      servicoId: string;
+      pecaId: string;
+      quantidade: number;
+      precoUnitario: number;
+      requestId: string;
+    }) => {
+      const { data: itemId, error } = await supabase.rpc("adicionar_peca_a_servico", {
+        _servico_id: payload.servicoId,
+        _peca_id: payload.pecaId,
+        _quantidade: payload.quantidade,
+        _preco_unitario: payload.precoUnitario,
+        _request_id: payload.requestId,
+      });
+      if (error) throw error;
+      return itemId;
+    },
+    onSuccess: () => {
+      toast.success("Peça adicionada ao serviço; estoque e CMV serão registrados na finalização.");
+      setPecaAdicionalOpen(false);
+      pecaAdicionalRequestSignature.current = "";
+      pecaAdicionalRequestId.current = crypto.randomUUID();
+      void qc.invalidateQueries({ queryKey: ["atendimento", id] });
+    },
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const salvarAtendimento = useMutation({
@@ -415,18 +490,6 @@ function AtendimentoPage() {
       }
       void qc.invalidateQueries({ queryKey: ["atendimento", solicitacao.atendimentoId] });
       void qc.invalidateQueries({ queryKey: ["pecas"] });
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  const marcarAtendimentoPago = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc("marcar_atendimento_pago", { _atendimento_id: id });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Recebimento registrado no caixa.");
-      void qc.invalidateQueries();
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -568,21 +631,13 @@ function AtendimentoPage() {
           finalizado_at: data.finalizado_at,
           garantia_ate: data.garantia_ate,
         },
-        servicos.map((servico) => ({
-          nome:
-            servico.tipo_item === "peca" || Boolean(servico.peca_id)
-              ? servico.nome_peca_snapshot ??
-                (pecas ?? []).find((peca) => peca.id === servico.peca_id)?.nome ??
-                servico.nome
-              : servico.nome,
-          valor: Number(servico.valor),
-          quantidade: Number(servico.quantidade ?? 1),
-        })),
+        linhasNota,
         (data.pagamentos ?? []).map((pagamento) => ({
           forma: pagamento.forma,
           valor: Number(pagamento.valor),
           parcelas: Number(pagamento.parcelas ?? 1),
           pago: pagamento.pago,
+          valor_recebido: pagamento.valor_recebido,
         })),
         {
           nome_oficina: config?.nome_oficina || "DK Auto Center",
@@ -609,6 +664,18 @@ function AtendimentoPage() {
     const recibo = reciboPergunta;
     if (!recibo || finalizandoTudo || finalizacaoTudoEmAndamentoRef.current) return;
 
+    const temValorDinheiroInvalido = recibo.pagamentos.some((pagamento, index) => {
+      if (pagamento.forma !== "Dinheiro") return false;
+      const recebido = Number(valoresRecebidosFinalizacao[index] ?? pagamento.valor);
+      return !isValidCashReceived(recebido, pagamento.valor);
+    });
+    if (temValorDinheiroInvalido) {
+      toast.error(
+        "Informe um valor recebido com até duas casas decimais, dentro do limite, e igual ou maior que o pagamento.",
+      );
+      return;
+    }
+
     const win = imprimirNota ? window.open("", "_blank", "width=420,height=760") : null;
     if (imprimirNota && !win) {
       toast.error("Permita a abertura da janela para imprimir a nota.");
@@ -623,7 +690,39 @@ function AtendimentoPage() {
     finalizacaoTudoEmAndamentoRef.current = true;
     setFinalizandoTudo(true);
     try {
-      await marcarAtendimentoPago.mutateAsync();
+      const { data: pendentes, error: erroPendentes } = await supabase
+        .from("pagamentos")
+        .select("id,forma,valor")
+        .eq("atendimento_id", id)
+        .eq("pago", false)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true });
+      if (erroPendentes) throw erroPendentes;
+      const porAssinatura = new Map<string, { id: string; forma: string; valor: number }[]>();
+      for (const pagamento of pendentes ?? []) {
+        const assinatura = `${pagamento.forma}:${Math.round(Number(pagamento.valor) * 100)}`;
+        const itens = porAssinatura.get(assinatura) ?? [];
+        itens.push({ id: pagamento.id, forma: pagamento.forma, valor: Number(pagamento.valor) });
+        porAssinatura.set(assinatura, itens);
+      }
+      const formasParaConfirmar: FormaPagamentoConfirmada[] = recibo.pagamentos.map(
+        (pagamento, index) => {
+          const assinatura = `${pagamento.forma}:${Math.round(Number(pagamento.valor) * 100)}`;
+          const linha = porAssinatura.get(assinatura)?.shift();
+          if (!linha) {
+            throw new Error("Os pagamentos pendentes mudaram. Atualize a OS antes de confirmar.");
+          }
+          return {
+            id: linha.id,
+            forma: linha.forma,
+            valor_recebido:
+              pagamento.forma === "Dinheiro"
+                ? Number(valoresRecebidosFinalizacao[index] ?? pagamento.valor)
+                : null,
+          };
+        },
+      );
+      await marcarAtendimentoPagoComFormas.mutateAsync(formasParaConfirmar);
     } catch {
       if (win && !win.closed) win.close();
       finalizacaoTudoEmAndamentoRef.current = false;
@@ -638,7 +737,14 @@ function AtendimentoPage() {
         const reciboGerado = await printReceipt(
           recibo.atendimento,
           recibo.servicos,
-          recibo.pagamentos.map((pagamento) => ({ ...pagamento, pago: true })),
+          recibo.pagamentos.map((pagamento, index) => ({
+            ...pagamento,
+            pago: true,
+            valor_recebido:
+              pagamento.forma === "Dinheiro"
+                ? Number(valoresRecebidosFinalizacao[index] ?? pagamento.valor)
+                : null,
+          })),
           {
             nome_oficina: config?.nome_oficina || "DK Auto Center",
             endereco: config?.endereco ?? "",
@@ -778,7 +884,7 @@ function AtendimentoPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-xl font-bold uppercase">Serviços e peças</h2>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="num text-sm text-muted-foreground">Total dos serviços: {brl(total)}</span>
+                <span className="num text-sm text-muted-foreground">Total da OS: {brl(total)}</span>
                 {!finalizado && gerente && (
                   <Button type="button" variant="outline" disabled={!pecaRapidaPronta} onClick={() => setPecaRapidaOpen(true)}>
                     <i className="fa-solid fa-bolt" /> Peça rápida
@@ -818,6 +924,9 @@ function AtendimentoPage() {
                   );
                 });
                 const produtoVinculado = (pecas ?? []).find((produto) => produto.id === s.peca_id);
+                const pecasAdicionais = pecasAdicionaisPorServico.get(s.id) ?? [];
+                const podeEditarPecasAdicionais =
+                  !finalizado && s.status !== "concluido" && (gerente || canEditServico(role, s.mecanico_id, mecanicoId));
                 const statusTone =
                   s.status === "concluido"
                     ? "border-l-success bg-success/5"
@@ -865,6 +974,141 @@ function AtendimentoPage() {
                           )}
                           <p><strong>Quantidade:</strong> {Number(s.quantidade || 1)} · <strong>Valor registrado:</strong> {brl(s.valor)}</p>
                         </div>
+                      )}
+                      {pecasAdicionais.length > 0 && (
+                        <div className="mt-3 space-y-2 border-t pt-3">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Peças adicionais deste serviço
+                          </p>
+                          {pecasAdicionais.map((componente) => {
+                            const quantidadeAtual = Math.max(Number(componente.quantidade || 1), 0.01);
+                            const edicao = edicoesPecasAdicionais[componente.id] ?? {
+                              quantidade: String(componente.quantidade || 1),
+                              precoUnitario: (
+                                Number(
+                                  componente.preco_peca_unitario ??
+                                  Number(componente.preco_peca ?? componente.valor) / quantidadeAtual,
+                                )
+                              ).toFixed(2),
+                            };
+                            const quantidadeEditada = Number(edicao.quantidade);
+                            const precoUnitarioEditado = Number(edicao.precoUnitario);
+                            const edicaoValida =
+                              Number.isFinite(quantidadeEditada) &&
+                              quantidadeEditada > 0 &&
+                              Number.isFinite(precoUnitarioEditado) &&
+                              precoUnitarioEditado >= 0;
+                            const pecaComponente = (pecas ?? []).find(
+                              (produto) => produto.id === componente.peca_id,
+                            );
+                            return (
+                              <div key={componente.id} className="min-w-0 rounded-md border bg-background p-3">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="break-words font-medium">
+                                      <i className="fa-solid fa-puzzle-piece mr-1.5 text-primary" />
+                                      {componente.nome_peca_snapshot ?? pecaComponente?.nome ?? componente.nome}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                      Peça adicional · Total registrado: {brl(componente.valor)}
+                                      {componente.desconto_percentual != null
+                                        ? ` · Desconto: ${Number(componente.desconto_percentual)}%`
+                                        : ""}
+                                    </p>
+                                  </div>
+                                  {podeEditarPecasAdicionais && (
+                                    <ConfirmActionDialog
+                                      trigger={
+                                        <button
+                                          type="button"
+                                          className="text-muted-foreground hover:text-destructive"
+                                          title="Remover peça adicional"
+                                          aria-label={`Remover ${componente.nome_peca_snapshot ?? componente.nome}`}
+                                        >
+                                          <i className="fa-solid fa-trash-can text-xs" />
+                                        </button>
+                                      }
+                                      title="Remover peça adicional"
+                                      description={<>Remover <strong className="text-foreground">{componente.nome_peca_snapshot ?? componente.nome}</strong> deste serviço? O total da OS será recalculado.</>}
+                                      confirmLabel="Remover peça"
+                                      destructive
+                                      onConfirm={() => delServico.mutateAsync(componente.id)}
+                                    />
+                                  )}
+                                </div>
+                                {podeEditarPecasAdicionais && (
+                                  <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                                    <div className="space-y-1">
+                                      <Label htmlFor={`componente-qtd-${componente.id}`}>Quantidade</Label>
+                                      <Input
+                                        id={`componente-qtd-${componente.id}`}
+                                        type="number"
+                                        min="0.01"
+                                        step="0.01"
+                                        inputMode="decimal"
+                                        value={edicao.quantidade}
+                                        onChange={(event) => setEdicoesPecasAdicionais((atual) => ({
+                                          ...atual,
+                                          [componente.id]: { ...edicao, quantidade: event.target.value },
+                                        }))}
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label htmlFor={`componente-preco-${componente.id}`}>Preço unitário (R$)</Label>
+                                      <Input
+                                        id={`componente-preco-${componente.id}`}
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        inputMode="decimal"
+                                        value={edicao.precoUnitario}
+                                        onChange={(event) => setEdicoesPecasAdicionais((atual) => ({
+                                          ...atual,
+                                          [componente.id]: { ...edicao, precoUnitario: event.target.value },
+                                        }))}
+                                      />
+                                    </div>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      className="self-end"
+                                      disabled={!edicaoValida || updServico.isPending}
+                                      onClick={() => updServico.mutate({
+                                        sid: componente.id,
+                                        patch: {
+                                          quantidade: quantidadeEditada,
+                                          preco_peca_unitario: Math.round(precoUnitarioEditado * 100) / 100,
+                                        },
+                                      })}
+                                    >
+                                      Salvar valores
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {podeEditarPecasAdicionais && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() => {
+                            setServicoPecaAdicionalId(s.id);
+                            setPecaAdicionalId("");
+                            setBuscaPecaAdicional("");
+                            setQuantidadePecaAdicional("1");
+                            setPrecoPecaAdicional("");
+                            pecaAdicionalRequestId.current = crypto.randomUUID();
+                            pecaAdicionalRequestSignature.current = "";
+                            setPecaAdicionalOpen(true);
+                          }}
+                        >
+                          <i className="fa-solid fa-plus" /> Adicionar peça a este serviço
+                        </Button>
                       )}
                     </div>
                     <div className="flex items-center gap-2">
@@ -1390,7 +1634,7 @@ function AtendimentoPage() {
               label="Serviços"
               value={`${servicos.filter((s) => s.status === "concluido").length}/${servicos.length} concluídos`}
             />
-            <Info label="Total dos serviços" value={brl(total)} />
+            <Info label="Total da OS" value={brl(total)} />
             {finalizado && (
               <>
                 {data.desconto_balcao == null ? (
@@ -1418,6 +1662,140 @@ function AtendimentoPage() {
           </div>
         </aside>
       </div>
+
+      <Dialog
+        open={pecaAdicionalOpen}
+        onOpenChange={(open) => {
+          if (!adicionarPecaAdicional.isPending) setPecaAdicionalOpen(open);
+        }}
+      >
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl uppercase">Adicionar peça ao serviço</DialogTitle>
+          </DialogHeader>
+          <p className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm">
+            A peça ficará vinculada ao serviço escolhido e aparecerá separadamente na nota. O estoque, o CMV e o estorno continuarão usando o fluxo normal da OS, com uma linha e um identificador próprios para cada peça.
+          </p>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="busca-peca-adicional">Buscar no catálogo</Label>
+              <Input
+                id="busca-peca-adicional"
+                value={buscaPecaAdicional}
+                onChange={(event) => setBuscaPecaAdicional(event.target.value)}
+                placeholder="Nome, marca, código ou medida"
+                autoComplete="off"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Peça do catálogo</Label>
+              <Select
+                value={pecaAdicionalId}
+                onValueChange={(value) => {
+                  const escolhida = (pecas ?? []).find((peca) => peca.id === value);
+                  setPecaAdicionalId(value);
+                  setPrecoPecaAdicional(escolhida ? Number(escolhida.preco_venda).toFixed(2) : "");
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione uma peça cadastrada" />
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {(pecas ?? [])
+                    .filter((peca) => !peca.deleted_at && !peca.cadastro_pendente)
+                    .filter((peca) => matches(buscaPecaAdicional, [peca.nome, peca.sku, peca.marca, peca.medida]))
+                    .map((peca) => (
+                      <SelectItem key={peca.id} value={peca.id}>
+                        {peca.nome} · estoque {Number(peca.estoque)}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              {pecaAdicionalId && (() => {
+                const selecionada = (pecas ?? []).find((peca) => peca.id === pecaAdicionalId);
+                if (!selecionada) return null;
+                const quantidadeSolicitada = Number(quantidadePecaAdicional);
+                return (
+                  <p className={`text-xs ${quantidadeSolicitada > Number(selecionada.estoque) ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
+                    Estoque disponível: {Number(selecionada.estoque)}
+                    {quantidadeSolicitada > Number(selecionada.estoque)
+                      ? " — a quantidade ultrapassa o saldo; confira antes de finalizar a OS."
+                      : " — a baixa será feita ao finalizar a OS."}
+                  </p>
+                );
+              })()}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="quantidade-peca-adicional">Quantidade</Label>
+                <Input
+                  id="quantidade-peca-adicional"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={quantidadePecaAdicional}
+                  onChange={(event) => setQuantidadePecaAdicional(event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="preco-peca-adicional">Preço unitário na OS (R$)</Label>
+                <Input
+                  id="preco-peca-adicional"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={precoPecaAdicional}
+                  onChange={(event) => setPrecoPecaAdicional(event.target.value)}
+                />
+              </div>
+            </div>
+            <p className="num rounded-md bg-muted/30 p-3 text-sm">
+              Total da peça: {brl(Math.max(Number(quantidadePecaAdicional) || 0, 0) * Math.max(Number(precoPecaAdicional) || 0, 0))}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPecaAdicionalOpen(false)} disabled={adicionarPecaAdicional.isPending}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                !servicoPecaAdicionalId ||
+                !pecaAdicionalId ||
+                !Number.isFinite(Number(quantidadePecaAdicional)) ||
+                Number(quantidadePecaAdicional) <= 0 ||
+                !Number.isFinite(Number(precoPecaAdicional)) ||
+                Number(precoPecaAdicional) < 0 ||
+                adicionarPecaAdicional.isPending
+              }
+              onClick={() => {
+                const assinatura = JSON.stringify({
+                  servicoId: servicoPecaAdicionalId,
+                  pecaId: pecaAdicionalId,
+                  quantidade: Number(quantidadePecaAdicional),
+                  precoUnitario: Number(precoPecaAdicional),
+                });
+                if (pecaAdicionalRequestSignature.current !== assinatura) {
+                  pecaAdicionalRequestId.current = crypto.randomUUID();
+                  pecaAdicionalRequestSignature.current = assinatura;
+                }
+                adicionarPecaAdicional.mutate({
+                  servicoId: servicoPecaAdicionalId!,
+                  pecaId: pecaAdicionalId,
+                  quantidade: Number(quantidadePecaAdicional),
+                  precoUnitario: Number(precoPecaAdicional),
+                  requestId: pecaAdicionalRequestId.current,
+                });
+              }}
+            >
+              {adicionarPecaAdicional.isPending && <i className="fa-solid fa-circle-notch fa-spin" />}
+              Adicionar peça
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={pecaRapidaOpen}
@@ -1513,7 +1891,7 @@ function AtendimentoPage() {
             cliente_telefone: data.cliente_telefone,
             km: data.km,
           }}
-          servicos={servicos}
+          servicos={todosServicos}
           pecas={pecas ?? []}
           mecanicos={(mecanicos ?? []).map((mecanico) => ({ id: mecanico.id, nome: mecanico.nome ?? "" }))}
           onClose={() => setFinalizando(false)}
@@ -1537,13 +1915,20 @@ function AtendimentoPage() {
                 finalizado_at: new Date().toISOString(),
                 garantia_ate: resultado.garantia_ate,
               },
-              servicos: servicos.map((s) => ({
-                nome: s.tipo_item === "peca" || Boolean(s.peca_id)
-                  ? s.nome_peca_snapshot ?? (pecas ?? []).find((p) => p.id === s.peca_id)?.nome ?? s.nome
-                  : s.nome,
-                valor: Number(s.valor),
-                quantidade: Number(s.quantidade ?? 1),
-              })),
+              servicos: formatarServicosParaRecibo(
+                todosServicos.map((servico) => {
+                  const peca = (pecas ?? []).find((item) => item.id === servico.peca_id);
+                  const descontoFinal = resultado.descontos.find(
+                    (item) => item.servico_id === servico.id,
+                  );
+                  return {
+                    ...servico,
+                    desconto_percentual: descontoFinal?.percentual ?? servico.desconto_percentual,
+                    peca_nome: peca?.nome ?? null,
+                    aceita_desconto_pix: peca?.aceita_desconto_pix,
+                  };
+                }),
+              ),
               pagamentos: resultado.pagamentos.map((pagamento) => ({ ...pagamento, pago: false })),
             });
           }}
@@ -1578,6 +1963,42 @@ function AtendimentoPage() {
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
+            {perguntaFinalizarTudo && reciboPergunta &&
+              reciboPergunta.pagamentos.map((pagamento, index) =>
+                pagamento.forma === "Dinheiro" ? (
+                  <div key={`troco-finalizacao-${index}`} className="space-y-1.5 rounded-md border p-3">
+                    <Label htmlFor={`troco-finalizacao-${index}`}>
+                      Valor recebido em dinheiro — {brl(pagamento.valor)} devido
+                    </Label>
+                    <Input
+                      id={`troco-finalizacao-${index}`}
+                      type="number"
+                      inputMode="decimal"
+                      min={pagamento.valor}
+                      step="0.01"
+                      value={valoresRecebidosFinalizacao[index] ?? String(pagamento.valor)}
+                      onChange={(event) =>
+                        setValoresRecebidosFinalizacao((atual) => ({
+                          ...atual,
+                          [index]: event.target.value,
+                        }))
+                      }
+                      disabled={finalizandoTudo}
+                    />
+                    <p className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Troco (informativo)</span>
+                      <strong className="num">
+                        {brl(
+                          calculateChange(
+                            Number(valoresRecebidosFinalizacao[index] ?? pagamento.valor),
+                            pagamento.valor,
+                          ),
+                        )}
+                      </strong>
+                    </p>
+                  </div>
+                ) : null,
+              )}
             <AlertDialogFooter className="flex-wrap gap-2">
               {perguntaFinalizarTudo ? (
                 <>
@@ -1915,6 +2336,7 @@ type Servico = {
   id: string;
   nome: string;
   nome_peca_snapshot?: string | null;
+  servico_pai_id?: string | null;
   tipo_item?: string;
   valor: number;
   mecanico_id: string | null;
@@ -1959,6 +2381,7 @@ function FinalizarDialog({
     desconto_balcao: number;
     total: number;
     garantia_ate: string | null;
+    descontos: { servico_id: string; percentual: number }[];
     pagamentos: { forma: string; valor: number; parcelas: number }[];
   }) => void;
 }) {
@@ -2092,6 +2515,7 @@ function FinalizarDialog({
         desconto_pecas: descontoPecas,
         desconto_balcao: descontoBalcaoFinal,
         total: totalFinal,
+        descontos: descontosParaEnviar,
         garantia_ate: garantiaAteStr,
         pagamentos: pagamentosParaEnviar.map((pagamento) => ({ ...pagamento, pago: false })),
       });
@@ -2125,9 +2549,11 @@ function FinalizarDialog({
               className="flex justify-between border-b px-3 py-2 text-sm last:border-0"
             >
               <span>
-                {s.tipo_item === "peca" || Boolean(s.peca_id)
-                  ? s.nome_peca_snapshot ?? pecas.find((peca) => peca.id === s.peca_id)?.nome ?? s.nome
-                  : s.nome}
+                {s.servico_pai_id
+                  ? `Peça adicional: ${s.nome_peca_snapshot ?? pecas.find((peca) => peca.id === s.peca_id)?.nome ?? s.nome}`
+                  : s.tipo_item === "peca" || Boolean(s.peca_id)
+                    ? `${s.nome} · ${s.nome_peca_snapshot ?? pecas.find((peca) => peca.id === s.peca_id)?.nome ?? s.nome}`
+                    : `Mão de obra: ${s.nome}`}
                 <span className="text-muted-foreground">
                   {" "}
                   · {mecanicos.find((m) => m.id === s.mecanico_id)?.nome ?? "sem mecânico"}

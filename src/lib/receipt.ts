@@ -18,8 +18,96 @@ export type ReciboAtendimento = {
   garantia_ate: string | null;
 };
 
-export type ReciboServico = { nome: string; valor: number; quantidade?: number };
-export type ReciboPagamento = { forma: string; valor: number; parcelas: number; pago?: boolean };
+export type ReciboServico = {
+  nome: string;
+  valor: number;
+  quantidade?: number;
+  tipo?: "mao_de_obra" | "peca";
+  desconto?: number;
+  percentual_desconto?: number;
+};
+export type ReciboServicoFonte = {
+  nome: string;
+  valor: number | string | null;
+  tipo_item?: string | null;
+  peca_id?: string | null;
+  servico_pai_id?: string | null;
+  nome_peca_snapshot?: string | null;
+  peca_nome?: string | null;
+  quantidade?: number | string | null;
+  preco_peca?: number | string | null;
+  mao_de_obra?: number | string | null;
+  desconto_percentual?: number | string | null;
+  aceita_desconto_pix?: boolean | null;
+};
+
+/** Expande cada linha da OS em linhas claras para o cliente, sem modificar os valores gravados. */
+export function formatarServicosParaRecibo(servicos: ReciboServicoFonte[]): ReciboServico[] {
+  const linhas: ReciboServico[] = [];
+  for (const servico of servicos) {
+    const temPeca = Boolean(servico.peca_id) || servico.tipo_item === "peca";
+    const nomePeca =
+      servico.nome_peca_snapshot?.trim() || servico.peca_nome?.trim() || servico.nome;
+    const quantidade = Math.max(Number(servico.quantidade ?? 1), 0.01);
+    const valorBruto = Math.max(Number(servico.valor ?? 0), 0);
+    const valorPeca = Math.max(Number(servico.preco_peca ?? (temPeca ? valorBruto : 0)), 0);
+    const valorMaoDeObra = Math.max(
+      Number(servico.mao_de_obra ?? (temPeca ? 0 : valorBruto)),
+      0,
+    );
+    const percentualDesconto = servico.aceita_desconto_pix === false
+      ? 0
+      : Math.min(Math.max(Number(servico.desconto_percentual ?? 0), 0), 100);
+    const descontoPeca =
+      Math.round(((valorPeca * percentualDesconto) / 100 + Number.EPSILON) * 100) / 100;
+
+    if (servico.servico_pai_id) {
+      linhas.push({
+        nome: nomePeca,
+        valor: valorPeca || valorBruto,
+        quantidade,
+        tipo: "peca",
+        desconto: descontoPeca,
+        percentual_desconto: percentualDesconto,
+      });
+      continue;
+    }
+
+    if (temPeca) {
+      if (valorMaoDeObra > 0) {
+        linhas.push({ nome: servico.nome, valor: valorMaoDeObra, tipo: "mao_de_obra" });
+      }
+      const valorPecaNota = valorPeca || (valorMaoDeObra === 0 ? valorBruto : 0);
+      if (valorPecaNota > 0 || (valorMaoDeObra === 0 && valorBruto === 0)) {
+        const descontoNota =
+          Math.round(((valorPecaNota * percentualDesconto) / 100 + Number.EPSILON) * 100) / 100;
+        linhas.push({
+          nome: nomePeca,
+          valor: valorPecaNota,
+          quantidade,
+          tipo: "peca",
+          desconto: descontoNota,
+          percentual_desconto: percentualDesconto,
+        });
+      }
+      continue;
+    }
+
+    linhas.push({
+      nome: servico.nome,
+      valor: valorMaoDeObra || valorBruto,
+      tipo: "mao_de_obra",
+    });
+  }
+  return linhas;
+}
+export type ReciboPagamento = {
+  forma: string;
+  valor: number;
+  parcelas: number;
+  pago?: boolean;
+  valor_recebido?: number | null;
+};
 export type ReciboConfig = {
   nome_oficina: string;
   endereco: string;
@@ -40,24 +128,48 @@ export function buildReceiptHtml(
 ): string {
   const bruto = servicos.reduce((s, x) => s + Number(x.valor), 0);
   const descontoTotal = Number(atendimento.desconto || 0);
-  const linhasDescontos =
-    atendimento.desconto_balcao == null
+  const descontoDetalhadoPecas = Math.round(
+    servicos.reduce((soma, servico) => soma + Number(servico.desconto ?? 0), 0) * 100,
+  ) / 100;
+  const descontoRestante = Math.max(
+    Math.round((descontoTotal - descontoDetalhadoPecas) * 100) / 100,
+    0,
+  );
+  const linhasDescontos = descontoRestante > 0
+    ? `<tr><td>${atendimento.desconto_balcao == null
+        ? descontoDetalhadoPecas > 0 ? "Desconto adicional" : "Desconto"
+        : "Desconto do balcão"}</td><td class="num">- ${brl(descontoRestante)}</td></tr>`
+    : descontoDetalhadoPecas === 0 && descontoTotal > 0
       ? `<tr><td>Desconto</td><td class="num">- ${brl(descontoTotal)}</td></tr>`
-      : `<tr><td>Desconto nas peças</td><td class="num">- ${brl(atendimento.desconto_pecas ?? Math.max(descontoTotal - atendimento.desconto_balcao, 0))}</td></tr><tr><td>Desconto do balcão</td><td class="num">- ${brl(atendimento.desconto_balcao)}</td></tr>`;
+      : "";
   const linhasServicos = servicos
-    .map(
-      (s) =>
-        `<tr><td>${escapeHtml(s.nome)}${s.quantidade && s.quantidade !== 1 ? ` x${s.quantidade}` : ""}</td><td class="num">${brl(s.valor)}</td></tr>`,
-    )
+    .map((s) => {
+      const prefixo = s.tipo === "peca" ? "Peça: " : s.tipo === "mao_de_obra" ? "Mão de obra: " : "";
+      const quantidade = s.quantidade && s.quantidade !== 1 ? ` x${s.quantidade}` : "";
+      const desconto = Number(s.desconto ?? 0);
+      const linhaDesconto =
+        s.tipo === "peca" && desconto > 0
+          ? `<tr><td class="muted">Desconto na peça${s.percentual_desconto ? ` (${s.percentual_desconto}%)` : ""}</td><td class="num">- ${brl(desconto)}</td></tr>`
+          : "";
+      return `<tr><td>${prefixo}${escapeHtml(s.nome)}${quantidade}</td><td class="num">${brl(s.valor)}</td></tr>${linhaDesconto}`;
+    })
     .join("");
   const linhasPagamentos = pagamentos
     .map(
-      (p) =>
-        `<tr><td>${escapeHtml(p.forma)}${p.parcelas > 1 ? ` (${p.parcelas}x)` : ""}${p.pago === false ? " · pendente" : ""}</td><td class="num">${brl(p.valor)}</td></tr>`,
+      (p) => {
+        const dinheiroRecebido =
+          p.forma.toLocaleLowerCase("pt-BR") === "dinheiro" &&
+          p.pago !== false &&
+          p.valor_recebido != null
+            ? Number(p.valor_recebido)
+            : null;
+        const troco = dinheiroRecebido === null ? 0 : Math.max(dinheiroRecebido - p.valor, 0);
+        return `<tr><td>${escapeHtml(p.forma)}${p.parcelas > 1 ? ` (${p.parcelas}x)` : ""}${p.pago === false ? " · pendente" : ""}</td><td class="num">${brl(p.valor)}</td></tr>${dinheiroRecebido !== null ? `<tr><td class="muted">Recebido em dinheiro</td><td class="num">${brl(dinheiroRecebido)}</td></tr><tr><td class="muted">Troco</td><td class="num">${brl(troco)}</td></tr>` : ""}`;
+      },
     )
     .join("");
   const pixSection = pix
-    ? `<hr /><div class="pix center"><strong>PIX PENDENTE: ${brl(pix.valor)}</strong><br/><img class="qr" src="${pix.qrDataUrl}" alt="QR Code Pix no valor de ${brl(pix.valor)}"/><p>Abra o app do banco e escaneie o QR Code.</p><p>Chave Pix: ${escapeHtml(pix.chave)}</p><p class="no-print">Atalho Alt+P: copiar a chave Pix e abrir o WhatsApp.</p></div>`
+    ? `<hr /><div class="pix center"><strong>PIX PENDENTE: ${brl(pix.valor)}</strong><br/><img class="qr" src="${pix.qrDataUrl}" alt="QR Code Pix no valor de ${brl(pix.valor)}"/><p>Abra o app do banco e escaneie o QR Code.</p><p>Chave Pix: ${escapeHtml(pix.chave)}</p><p class="no-print">Atalho Alt+P: copiar o código Pix copia e cola e abrir o WhatsApp.</p></div>`
     : "";
 
   return `<!doctype html>
@@ -124,21 +236,21 @@ export function buildReceiptHtml(
   <p class="foot">Encerrado em ${dt(atendimento.finalizado_at)}<br/>Obrigado pela preferência!</p>
   <p class="center no-print" style="margin-top:12px;">
     <button onclick="window.print()">Imprimir</button>
-    ${pix ? `<button id="pix-whatsapp" type="button">Copiar Pix e abrir WhatsApp (Alt+P)</button>` : ""}
+    ${pix ? `<button id="pix-whatsapp" type="button">Copiar código Pix copia e cola e abrir WhatsApp (Alt+P)</button>` : ""}
   </p>
   ${
     pix
       ? `<script>
-    const pixKey = ${safeScriptString(pix.chave)};
+    const pixPayload = ${safeScriptString(pix.payload)};
     const whatsappUrl = ${safeScriptString(pix.whatsappUrl)};
     async function copyPixAndOpenWhatsApp() {
       window.open(whatsappUrl, "_blank", "noopener,noreferrer");
       try {
-        await navigator.clipboard.writeText(pixKey);
+        await navigator.clipboard.writeText(pixPayload);
         const button = document.getElementById("pix-whatsapp");
-        if (button) button.textContent = "Chave Pix copiada — cole no WhatsApp";
+        if (button) button.textContent = "Código Pix copiado — cole no WhatsApp";
       } catch {
-        window.prompt("Copie a chave Pix:", pixKey);
+        window.prompt("Copie o código Pix copia e cola:", pixPayload);
       }
     }
     document.getElementById("pix-whatsapp")?.addEventListener("click", copyPixAndOpenWhatsApp);
@@ -208,7 +320,7 @@ export async function printReceipt(
         width: 512,
         color: { dark: "#000000", light: "#FFFFFF" },
       });
-      const mensagem = `Olá ${atendimento.cliente_nome}, segue a cobrança Pix de ${brl(pixPendente)} referente à OS #${atendimento.numero} da DK Auto Center. A chave Pix está copiada.`;
+      const mensagem = `Olá ${atendimento.cliente_nome}, segue a cobrança Pix de ${brl(pixPendente)} referente à OS #${atendimento.numero} da DK Auto Center. Código Pix copia e cola: ${payload}`;
       pixData = {
         payload,
         valor: pixPendente,

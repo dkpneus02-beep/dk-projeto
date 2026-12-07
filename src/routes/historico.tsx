@@ -11,8 +11,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { brl, d, dt, matches } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { isGerente } from "@/lib/permissions";
-import { printReceipt } from "@/lib/receipt";
+import { formatarServicosParaRecibo, printReceipt } from "@/lib/receipt";
 import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
+import { DesempenhoMecanicosPanel } from "@/components/DesempenhoMecanicosPanel";
 
 export const Route = createFileRoute("/historico")({
   head: () => ({
@@ -42,7 +43,7 @@ function Historico() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("atendimentos")
-        .select("*, atendimento_servicos(nome, nome_peca_snapshot, tipo_item, valor, peca_id, quantidade, pecas(nome)), pagamentos(forma, valor, parcelas, pago)")
+        .select("*, atendimento_servicos(nome, nome_peca_snapshot, tipo_item, valor, peca_id, quantidade, servico_pai_id, preco_peca, mao_de_obra, desconto_percentual, pecas(nome, aceita_desconto_pix)), pagamentos(forma, valor, parcelas, pago, valor_recebido)")
         .is("deleted_at", null)
         .order("entrada_at", { ascending: false })
         .limit(500);
@@ -112,6 +113,7 @@ function Historico() {
 
   return (
     <AppShell>
+      {role === "mecanico" && <DesempenhoMecanicosPanel modo="proprio" />}
       <PageHeader
         title="Histórico"
         subtitle={
@@ -200,6 +202,19 @@ function Historico() {
                             variant="outline"
                             size="sm"
                             className="whitespace-nowrap"
+                            title="Visualizar OS em modo somente leitura"
+                            onClick={() =>
+                              void navigate({ to: "/atendimento/$id/visualizar", params: { id: a.id } })
+                            }
+                          >
+                            <i className="fa-solid fa-eye" /> Visualizar
+                          </Button>
+                        )}
+                        {finalizado && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="whitespace-nowrap"
                             title="Imprimir ou reimprimir sem alterar o pagamento ou o caixa"
                             onClick={() =>
                               printReceipt(
@@ -224,22 +239,19 @@ function Historico() {
                                   finalizado_at: a.finalizado_at,
                                   garantia_ate: a.garantia_ate,
                                 },
-                                (a.atendimento_servicos ?? []).map((s) => {
-                                  const item = s as typeof s & { pecas?: { nome: string } | null; quantidade?: number; nome_peca_snapshot?: string | null; tipo_item?: string; peca_id?: string | null };
-                                  const nome = item.tipo_item === "peca" || item.peca_id
-                                    ? item.nome_peca_snapshot ?? item.pecas?.nome ?? s.nome
-                                    : s.nome;
-                                  return {
-                                    nome,
-                                    valor: Number(s.valor),
-                                    quantidade: Number(item.quantidade ?? 1),
-                                  };
-                                }),
+                                formatarServicosParaRecibo(
+                                  (a.atendimento_servicos ?? []).map((item) => ({
+                                    ...item,
+                                    peca_nome: item.pecas?.nome ?? null,
+                                    aceita_desconto_pix: item.pecas?.aceita_desconto_pix,
+                                  })),
+                                ),
                                 (a.pagamentos ?? []).map((p) => ({
                                   forma: p.forma,
                                   valor: Number(p.valor),
                                   parcelas: p.parcelas,
                                   pago: p.pago,
+                                  valor_recebido: p.valor_recebido,
                                 })),
                                 {
                                   nome_oficina: config?.nome_oficina || "DK Auto Center",

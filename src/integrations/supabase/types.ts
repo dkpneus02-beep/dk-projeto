@@ -79,10 +79,13 @@ export type Database = {
           mecanico_id: string | null
           nome: string
           nome_peca_snapshot: string | null
+          operacao_id: string | null
           peca_id: string | null
           preco_peca: number
+          preco_peca_unitario: number | null
           quantidade: number
           retorno_meses: number
+          servico_pai_id: string | null
           status: string
           tipo_item: string
           valor: number
@@ -99,10 +102,13 @@ export type Database = {
           mecanico_id?: string | null
           nome: string
           nome_peca_snapshot?: string | null
+          operacao_id?: string | null
           peca_id?: string | null
           preco_peca?: number
+          preco_peca_unitario?: number | null
           quantidade?: number
           retorno_meses?: number
+          servico_pai_id?: string | null
           status?: string
           tipo_item?: string
           valor?: number
@@ -119,10 +125,13 @@ export type Database = {
           mecanico_id?: string | null
           nome?: string
           nome_peca_snapshot?: string | null
+          operacao_id?: string | null
           peca_id?: string | null
           preco_peca?: number
+          preco_peca_unitario?: number | null
           quantidade?: number
           retorno_meses?: number
+          servico_pai_id?: string | null
           status?: string
           tipo_item?: string
           valor?: number
@@ -147,6 +156,13 @@ export type Database = {
             columns: ["peca_id"]
             isOneToOne: false
             referencedRelation: "pecas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "atendimento_servicos_servico_pai_id_fkey"
+            columns: ["servico_pai_id"]
+            isOneToOne: false
+            referencedRelation: "atendimento_servicos"
             referencedColumns: ["id"]
           },
         ]
@@ -516,6 +532,7 @@ export type Database = {
           email: string | null
           id: string
           nome: string | null
+          mostrar_desempenho: boolean
           telefone: string | null
           user_id: string | null
         }
@@ -526,6 +543,7 @@ export type Database = {
           email?: string | null
           id?: string
           nome?: string | null
+          mostrar_desempenho?: boolean
           telefone?: string | null
           user_id?: string | null
         }
@@ -536,10 +554,101 @@ export type Database = {
           email?: string | null
           id?: string
           nome?: string | null
+          mostrar_desempenho?: boolean
           telefone?: string | null
           user_id?: string | null
         }
         Relationships: []
+      }
+      regras_metas_mecanicos_mensais: {
+        Row: {
+          atualizado_por: string | null
+          created_at: string
+          fechado: boolean
+          id: string
+          incluir_pecas: boolean
+          mes: string
+          motivo_ultima_alteracao: string | null
+          percentual_bonus: number | null
+          tipo_bonus: "percentual_excedente" | "valor_fixo"
+          valor_bonus_fixo: number | null
+          updated_at: string
+        }
+        Insert: {
+          atualizado_por?: string | null
+          created_at?: string
+          fechado?: boolean
+          id?: string
+          incluir_pecas?: boolean
+          mes: string
+          motivo_ultima_alteracao?: string | null
+          percentual_bonus?: number | null
+          tipo_bonus?: "percentual_excedente" | "valor_fixo"
+          valor_bonus_fixo?: number | null
+          updated_at?: string
+        }
+        Update: {
+          atualizado_por?: string | null
+          created_at?: string
+          fechado?: boolean
+          id?: string
+          incluir_pecas?: boolean
+          mes?: string
+          motivo_ultima_alteracao?: string | null
+          percentual_bonus?: number | null
+          tipo_bonus?: "percentual_excedente" | "valor_fixo"
+          valor_bonus_fixo?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      metas_mecanicos_mensais: {
+        Row: {
+          atualizado_por: string | null
+          created_at: string
+          id: string
+          mecanico_id: string
+          mes: string
+          meta_valor: number
+          motivo_ultima_alteracao: string | null
+          updated_at: string
+        }
+        Insert: {
+          atualizado_por?: string | null
+          created_at?: string
+          id?: string
+          mecanico_id: string
+          mes: string
+          meta_valor: number
+          motivo_ultima_alteracao?: string | null
+          updated_at?: string
+        }
+        Update: {
+          atualizado_por?: string | null
+          created_at?: string
+          id?: string
+          mecanico_id?: string
+          mes?: string
+          meta_valor?: number
+          motivo_ultima_alteracao?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metas_mecanicos_mensais_mecanico_id_fkey"
+            columns: ["mecanico_id"]
+            isOneToOne: false
+            referencedRelation: "mecanicos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metas_mecanicos_mensais_mes_fkey"
+            columns: ["mes"]
+            isOneToOne: false
+            referencedRelation: "regras_metas_mecanicos_mensais"
+            referencedColumns: ["mes"]
+          },
+        ]
       }
       notificacoes_internas: {
         Row: {
@@ -876,6 +985,7 @@ export type Database = {
           id: string
           parcelas: number
           pago: boolean
+          valor_recebido: number | null
           valor: number
         }
         Insert: {
@@ -885,6 +995,7 @@ export type Database = {
           id?: string
           parcelas?: number
           pago?: boolean
+          valor_recebido?: number | null
           valor: number
         }
         Update: {
@@ -894,6 +1005,7 @@ export type Database = {
           id?: string
           parcelas?: number
           pago?: boolean
+          valor_recebido?: number | null
           valor?: number
         }
         Relationships: [
@@ -1200,6 +1312,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      adicionar_peca_a_servico: {
+        Args: {
+          _preco_unitario: number
+          _peca_id: string
+          _quantidade: number
+          _request_id: string
+          _servico_id: string
+        }
+        Returns: string
+      }
       ajustar_estoque_com_lotes: {
         Args: {
           _custo_unitario_entrada?: number

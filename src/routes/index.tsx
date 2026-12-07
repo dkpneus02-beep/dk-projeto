@@ -27,6 +27,7 @@ type DashboardServico = {
   valor: number;
   quantidade?: number;
   mecanico_id?: string | null;
+  servico_pai_id?: string | null;
   preco_peca?: number;
   mao_de_obra?: number;
   pecas?: { nome?: string; preco_custo?: number } | null;
@@ -78,7 +79,7 @@ function Dashboard() {
           .order("pronto_at", { ascending: true }),
         supabase
           .from("atendimentos")
-          .select("id, numero, total, desconto, finalizado_at, atendimento_servicos(id, nome, valor, quantidade, mecanico_id, preco_peca, mao_de_obra, pecas(nome, preco_custo)), pagamentos(forma, valor)")
+          .select("id, numero, total, desconto, finalizado_at, atendimento_servicos(id, nome, valor, quantidade, mecanico_id, preco_peca, mao_de_obra, servico_pai_id, pecas(nome, preco_custo)), pagamentos(forma, valor)")
           .eq("status", "finalizado")
           .is("deleted_at", null)
           .gte("finalizado_at", `${inicio}T00:00:00`)
@@ -148,7 +149,8 @@ function Dashboard() {
       dias.set(dia, atual);
 
       for (const servico of osServicos) {
-        servicos.set(servico.nome, (servicos.get(servico.nome) ?? 0) + Number(servico.valor || 0));
+        const nomeItem = servico.servico_pai_id ? `Peça: ${servico.nome}` : servico.nome;
+        servicos.set(nomeItem, (servicos.get(nomeItem) ?? 0) + Number(servico.valor || 0));
         if (servico.mecanico_id) {
           const nome = mecanicoNome.get(servico.mecanico_id) ?? "Sem nome";
           mecanicos.set(nome, (mecanicos.get(nome) ?? 0) + Number(servico.valor || 0));
@@ -235,7 +237,7 @@ function Dashboard() {
       </div>
 
       <div className="mb-6 grid gap-6 xl:grid-cols-2">
-        <ChartCard title="Faturamento por serviço" subtitle="Os oito serviços com maior receita">
+        <ChartCard title="Faturamento por item" subtitle="Serviços e peças com maior receita">
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={metricas.porServico} layout="vertical" margin={{ top: 4, right: 18, left: 18, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" />

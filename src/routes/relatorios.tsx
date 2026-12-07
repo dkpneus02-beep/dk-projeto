@@ -20,7 +20,7 @@ export const Route = createFileRoute("/relatorios")({
 
 type RelatorioData = {
   atendimentos: { id: string; numero: number; total: number; finalizado_at: string | null }[];
-  servicos: { atendimento_id: string; nome: string; valor: number; mecanico_id: string | null; peca_id: string | null; quantidade: number; created_at: string }[];
+  servicos: { atendimento_id: string; nome: string; valor: number; mecanico_id: string | null; peca_id: string | null; quantidade: number; created_at: string; servico_pai_id: string | null }[];
   mecanicos: { id: string; nome: string }[];
   pecas: { id: string; nome: string; estoque: number; estoque_minimo: number; deleted_at: string | null }[];
   retornos: { id: string; cliente_nome: string; servico: string; vencimento: string; status: string }[];
@@ -72,7 +72,7 @@ function Relatorios() {
       const servicos = idsFinalizados.length
         ? await supabase
             .from("atendimento_servicos")
-            .select("atendimento_id, nome, valor, mecanico_id, peca_id, quantidade, created_at")
+            .select("atendimento_id, nome, valor, mecanico_id, peca_id, quantidade, created_at, servico_pai_id")
             .in("atendimento_id", idsFinalizados)
             .limit(1000)
         : { data: [], error: null };
@@ -103,7 +103,7 @@ function Relatorios() {
       quantidade: 0,
       valor: 0,
     };
-    atual.quantidade += 1;
+    if (!servico.servico_pai_id) atual.quantidade += 1;
     atual.valor += Number(servico.valor);
     porMecanico.set(chave, atual);
 

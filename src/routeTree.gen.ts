@@ -25,6 +25,7 @@ import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ApiUploadImgbbRouteImport } from './routes/api.upload-imgbb'
 import { Route as AtendimentoIdRouteImport } from './routes/atendimento.$id'
+import { Route as AtendimentoIdVisualizarRouteImport } from './routes/atendimento.$id.visualizar'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -106,6 +107,11 @@ const AtendimentoIdRoute = AtendimentoIdRouteImport.update({
   path: '/atendimento/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AtendimentoIdVisualizarRoute = AtendimentoIdVisualizarRouteImport.update({
+  id: '/visualizar',
+  path: '/visualizar',
+  getParentRoute: () => AtendimentoIdRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -123,7 +129,8 @@ export interface FileRoutesByFullPath {
   '/relatorios': typeof RelatoriosRoute
   '/reset-password': typeof ResetPasswordRoute
   '/api/upload-imgbb': typeof ApiUploadImgbbRoute
-  '/atendimento/$id': typeof AtendimentoIdRoute
+  '/atendimento/$id': typeof AtendimentoIdRouteWithChildren
+  '/atendimento/$id/visualizar': typeof AtendimentoIdVisualizarRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -141,7 +148,8 @@ export interface FileRoutesByTo {
   '/relatorios': typeof RelatoriosRoute
   '/reset-password': typeof ResetPasswordRoute
   '/api/upload-imgbb': typeof ApiUploadImgbbRoute
-  '/atendimento/$id': typeof AtendimentoIdRoute
+  '/atendimento/$id': typeof AtendimentoIdRouteWithChildren
+  '/atendimento/$id/visualizar': typeof AtendimentoIdVisualizarRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -160,7 +168,8 @@ export interface FileRoutesById {
   '/relatorios': typeof RelatoriosRoute
   '/reset-password': typeof ResetPasswordRoute
   '/api/upload-imgbb': typeof ApiUploadImgbbRoute
-  '/atendimento/$id': typeof AtendimentoIdRoute
+  '/atendimento/$id': typeof AtendimentoIdRouteWithChildren
+  '/atendimento/$id/visualizar': typeof AtendimentoIdVisualizarRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -181,6 +190,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/api/upload-imgbb'
     | '/atendimento/$id'
+    | '/atendimento/$id/visualizar'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -199,6 +209,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/api/upload-imgbb'
     | '/atendimento/$id'
+    | '/atendimento/$id/visualizar'
   id:
     | '__root__'
     | '/'
@@ -217,6 +228,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/api/upload-imgbb'
     | '/atendimento/$id'
+    | '/atendimento/$id/visualizar'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -235,7 +247,7 @@ export interface RootRouteChildren {
   RelatoriosRoute: typeof RelatoriosRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ApiUploadImgbbRoute: typeof ApiUploadImgbbRoute
-  AtendimentoIdRoute: typeof AtendimentoIdRoute
+  AtendimentoIdRoute: typeof AtendimentoIdRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -352,8 +364,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AtendimentoIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/atendimento/$id/visualizar': {
+      id: '/atendimento/$id/visualizar'
+      path: '/visualizar'
+      fullPath: '/atendimento/$id/visualizar'
+      preLoaderRoute: typeof AtendimentoIdVisualizarRouteImport
+      parentRoute: typeof AtendimentoIdRoute
+    }
   }
 }
+
+interface AtendimentoIdRouteChildren {
+  AtendimentoIdVisualizarRoute: typeof AtendimentoIdVisualizarRoute
+}
+
+const AtendimentoIdRouteChildren: AtendimentoIdRouteChildren = {
+  AtendimentoIdVisualizarRoute: AtendimentoIdVisualizarRoute,
+}
+
+const AtendimentoIdRouteWithChildren = AtendimentoIdRoute._addFileChildren(
+  AtendimentoIdRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -371,7 +402,7 @@ const rootRouteChildren: RootRouteChildren = {
   RelatoriosRoute: RelatoriosRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ApiUploadImgbbRoute: ApiUploadImgbbRoute,
-  AtendimentoIdRoute: AtendimentoIdRoute,
+  AtendimentoIdRoute: AtendimentoIdRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

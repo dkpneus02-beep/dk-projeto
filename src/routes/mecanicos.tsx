@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
+import { MetasMecanicosPanel } from "@/components/MetasMecanicosPanel";
+import { DesempenhoMecanicosPanel } from "@/components/DesempenhoMecanicosPanel";
 import {
   Dialog,
   DialogContent,
@@ -174,6 +176,9 @@ function Mecanicos() {
           </DialogContent>
         </Dialog>
       </PageHeader>
+
+      <MetasMecanicosPanel />
+      <DesempenhoMecanicosPanel modo="gerente" />
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {(data ?? []).map((m) => (

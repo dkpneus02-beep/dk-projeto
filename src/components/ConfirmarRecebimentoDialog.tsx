@@ -2,7 +2,9 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, FORMAS_PAGAMENTO } from "@/lib/format";
+import { calculateChange, isValidCashReceived } from "@/lib/payment";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -21,7 +23,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export type FormaPagamentoConfirmada = { id: string; forma: string };
+export type FormaPagamentoConfirmada = {
+  id: string;
+  forma: string;
+  valor_recebido?: number | null;
+};
 
 type PagamentoPendente = {
   id: string;
@@ -48,11 +54,13 @@ export function ConfirmarRecebimentoDialog({
   const [confirmando, setConfirmando] = useState(false);
   const [pagamentos, setPagamentos] = useState<PagamentoPendente[]>([]);
   const [formas, setFormas] = useState<Record<string, string>>({});
+  const [valoresRecebidos, setValoresRecebidos] = useState<Record<string, string>>({});
 
   const carregarPagamentos = async () => {
     setCarregando(true);
     setPagamentos([]);
     setFormas({});
+    setValoresRecebidos({});
     try {
       const { data, error } = await supabase
         .from("pagamentos")
@@ -68,6 +76,11 @@ export function ConfirmarRecebimentoDialog({
         parcelas: pagamento.parcelas,
       }));
       setPagamentos(pendentes);
+      setValoresRecebidos(
+        Object.fromEntries(
+          pendentes.map((pagamento) => [pagamento.id, pagamento.valor.toFixed(2)]),
+        ),
+      );
       setFormas(
         Object.fromEntries(
           pendentes.map((pagamento) => [
@@ -94,6 +107,8 @@ export function ConfirmarRecebimentoDialog({
     const formasSelecionadas = pagamentos.map((pagamento) => ({
       id: pagamento.id,
       forma: formas[pagamento.id] ?? "",
+      valor_recebido:
+        formas[pagamento.id] === "Dinheiro" ? Number(valoresRecebidos[pagamento.id]) : null,
     }));
     if (
       formasSelecionadas.some(
@@ -101,6 +116,18 @@ export function ConfirmarRecebimentoDialog({
       )
     ) {
       toast.error("Selecione uma forma válida para cada pagamento pendente.");
+      return;
+    }
+    if (
+      pagamentos.some((pagamento) => {
+        if (formas[pagamento.id] !== "Dinheiro") return false;
+        const recebido = Number(valoresRecebidos[pagamento.id]);
+        return !isValidCashReceived(recebido, pagamento.valor);
+      })
+    ) {
+      toast.error(
+        "O valor recebido deve ter até duas casas decimais e ser igual ou maior que o pagamento.",
+      );
       return;
     }
 
@@ -120,9 +147,13 @@ export function ConfirmarRecebimentoDialog({
     !carregando &&
     !confirmando &&
     pagamentos.length > 0 &&
-    pagamentos.every((pagamento) =>
-      (FORMAS_PAGAMENTO as readonly string[]).includes(formas[pagamento.id] ?? ""),
-    );
+    pagamentos.every((pagamento) => {
+      const forma = formas[pagamento.id] ?? "";
+      if (!(FORMAS_PAGAMENTO as readonly string[]).includes(forma)) return false;
+      if (forma !== "Dinheiro") return true;
+      const recebido = Number(valoresRecebidos[pagamento.id]);
+      return isValidCashReceived(recebido, pagamento.valor);
+    });
   const somaPendente = pagamentos.reduce((soma, pagamento) => soma + pagamento.valor, 0);
 
   return (
@@ -197,6 +228,39 @@ export function ConfirmarRecebimentoDialog({
                         </p>
                       )}
                     </div>
+                    {formas[pagamento.id] === "Dinheiro" && (
+                      <div className="space-y-1.5 border-t pt-3">
+                        <Label htmlFor={`dinheiro-recebido-${pagamento.id}`}>
+                          Valor recebido em dinheiro
+                        </Label>
+                        <Input
+                          id={`dinheiro-recebido-${pagamento.id}`}
+                          type="number"
+                          inputMode="decimal"
+                          min={pagamento.valor}
+                          step="0.01"
+                          value={valoresRecebidos[pagamento.id] ?? ""}
+                          onChange={(event) =>
+                            setValoresRecebidos((atuais) => ({
+                              ...atuais,
+                              [pagamento.id]: event.target.value,
+                            }))
+                          }
+                          disabled={confirmando || disabled}
+                        />
+                        <p className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">Troco (informativo)</span>
+                          <strong className="num">
+                            {brl(
+                              calculateChange(
+                                Number(valoresRecebidos[pagamento.id] || 0),
+                                pagamento.valor,
+                              ),
+                            )}
+                          </strong>
+                        </p>
+                      </div>
+                    )}
                   </div>
                 );
               })}
