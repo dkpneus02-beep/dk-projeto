@@ -153,4 +153,15 @@ A correção de custo requer motivo e grava custo anterior/novo, operador, saldo
 
 A migration `20261207120000_corrigir_fluxos_pecas_pagamentos_custo.sql` foi aplicada somente ao Supabase principal `fkkplzwefhjohpfjwcwn`, registrado como versão remota `20261207123230`. Não foram inseridos dados de OS, pagamentos, lotes ou peças. A leitura de metadados confirmou que a RPC de custo é `SECURITY DEFINER` do proprietário `postgres`; o trigger existente só bloqueia `CURRENT_USER` `anon` ou `authenticated`, não essa operação autorizada. O linter reportou avisos de segurança/performance já existentes e avisos gerais para funções `SECURITY DEFINER` acessíveis a `authenticated`; as novas RPCs validam internamente o papel/gerente. Nenhum registro operacional foi consultado.
 
-A branch autorizada no GitHub estava no mesmo HEAD local `c634c7c`. O novo commit/push e o deploy Netlify ainda estão pendentes; serão usados a branch e o site existentes, sem criar projeto/site novo.
+O commit `36217b5` foi criado e enviado em fast-forward à branch `fix/pecas-layout-desconto-atalho-20260930` do repositório `dkpneus02-beep/dk-projeto`; `main` não foi alterada. O deploy Netlify existente `6b16a8080a62156889973804` ficou `ready` no site `dkautocenterr` (site ID `9ff7c002-64c2-4b64-8eac-947511af62e2`), com 21 assets enviados e uma função de servidor.
+
+O permalink do deploy `https://6b16a8080a62156889973804--dkautocenterr.netlify.app` e o domínio principal `https://dkautocenterr.netlify.app` responderam HTTP 200. Os quatro bundles abaixo tiveram SHA-256 idêntico ao build local nos dois endereços; o bundle do recibo não contém mais `Garantia válida até`:
+
+| Asset | SHA-256 |
+|---|---|
+| `ConfirmarRecebimentoDialog-DGdjoaB3.js` | `84feebc66f7f4cc802f333ec733090bbdf3f560f54f593cfa69718ac6fe88542` |
+| `atendimento._id-DuK3QBfH.js` | `4c26550927d173e8ad48a88e6e43a355eab6e30b6cde53effb8063401d4b8d28` |
+| `pecas-DXsEfOZC.js` | `a654bebc87a209c6a6373f1e1e6da5976ba736b14b0933cf9198416c603eff43` |
+| `receipt-aLG2Yby2.js` | `fdd2a7a6aadaba9681aa47d97c00564a2f6242757c3bf2bf26a0cdb2412d63d1` |
+
+Não houve teste autenticado ponta a ponta na loja nem impressão física. Os sete itens arquivados com saldo apontados no diagnóstico anterior continuam sem restauração automática; cabe ao gerente revisar cada item pela nova lista e restaurar apenas os que conferir.
